@@ -26,7 +26,8 @@
     "db:status": "supabase status",
     "db:reset:test": "bash scripts/db-reset-test.sh",
     "preview": "vite preview",
-    "test:e2e:admin": "playwright test tests/e2e/admin-backend-real.spec.ts"
+    "test:e2e:admin": "playwright test tests/e2e/admin-backend-real.spec.ts",
+    "test:e2e:admin:mock": "playwright test --config playwright.admin.config.ts"
   },
   "engines": {
     "node": ">=22.12.0"

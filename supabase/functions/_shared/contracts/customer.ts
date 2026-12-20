@@ -1,6 +1,23 @@
 import { z } from 'zod';
 import { VietnamPhoneSchema, OrderTypeSchema } from './common.ts';
 
+function isSafeAvatarUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Customer Profile Patch Schema
  * Strict allowlist preventing modification of role, user_id, deletion_requested_at, etc.
@@ -19,6 +36,7 @@ export const CustomerProfilePatchSchema = z
       .trim()
       .url('Đường dẫn ảnh đại diện không hợp lệ')
       .max(500, 'Đường dẫn ảnh quá dài')
+      .refine(isSafeAvatarUrl, 'Đường dẫn ảnh đại diện chỉ chấp nhận giao thức HTTPS an toàn')
       .nullable()
       .optional(),
     marketing_opt_in: z.boolean().optional(),

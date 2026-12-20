@@ -375,6 +375,7 @@ export const ContactHub: FC = () => {
       {/* ------------------------------------------------------------- */}
       <FloatingAssistantButton
           key={location.pathname}
+          festive
           hidden={isOpen || isChatOpen || hiddenLauncherLocation === location}
           open={false}
           onClick={handleOpenChat}

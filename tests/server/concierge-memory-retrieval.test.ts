@@ -128,6 +128,9 @@ describe('Concierge V2 Memory Retrieval (V07 Server Tests)', () => {
   })
 
   describe('Precedence: Dietary Constraints & Dislikes Defeating Favorites', () => {
+    // Keep history active so only the competing constraint can exclude a favorite.
+    const beforeFavoritesExpire = '2026-10-01T10:00:00.000Z'
+
     it('strictly defeats behavioral favorites when customer has an explicit dislike', async () => {
       const storedFacts: ConciergeV2MemoryFact[] = [
         {
@@ -174,6 +177,7 @@ describe('Concierge V2 Memory Retrieval (V07 Server Tests)', () => {
 
       const result = await retrieveSelectiveMemory({
         message: 'Gợi ý món ăn tối nay cho 2 người',
+        nowIso: beforeFavoritesExpire,
         actor: mockCustomerActor,
         repository: repo,
       })
@@ -218,6 +222,7 @@ describe('Concierge V2 Memory Retrieval (V07 Server Tests)', () => {
         actor: mockCustomerActor,
         repository: repo,
         currentSessionConstraints: ['mực'],
+        nowIso: beforeFavoritesExpire,
       })
 
       // The favorite 'mực hấp gừng' is defeated by current session constraint 'mực'

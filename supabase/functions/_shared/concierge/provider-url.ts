@@ -16,7 +16,26 @@ export function localProviderBaseUrl(): string | null {
   } catch { return null }
 }
 
-function isPublicAddress(address: string): boolean {
+function parseIpv6Groups(address: string): number[] | null {
+  const normalized = address.toLowerCase()
+  if (normalized.includes('%') || normalized.includes('.')) return null
+  const halves = normalized.split('::')
+  if (halves.length > 2) return null
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - (left.length + right.length)
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return null
+  const full = [...left, ...Array<string>(missing).fill('0'), ...right]
+  if (full.length !== 8) return null
+  const groups: number[] = []
+  for (const part of full) {
+    if (!/^[0-9a-f]{1,4}$/.test(part)) return null
+    groups.push(parseInt(part, 16))
+  }
+  return groups
+}
+
+export function isPublicAddress(address: string): boolean {
   if (isIP(address) === 4) {
     const [first, second] = address.split('.').map(Number)
     return first !== 0 && first !== 10 && first !== 127 && first < 224 &&
@@ -27,9 +46,18 @@ function isPublicAddress(address: string): boolean {
       !(first === 198 && (second === 18 || second === 19))
   }
   if (isIP(address) !== 6) return false
-  const normalized = address.toLowerCase()
-  return /^[23][0-9a-f]{0,3}:/.test(normalized) &&
-    !normalized.startsWith('2001:db8:') && !normalized.includes('%')
+  const groups = parseIpv6Groups(address)
+  if (!groups) return false
+  const [g0, g1] = groups
+  // Permit only global unicast 2000::/3 excluding special-use / tunneling ranges:
+  // - 2001::/23 (IETF protocol assignments: Teredo 2001::/32, Benchmarking 2001:2::/48, etc.)
+  // - 2001:db8::/32 (documentation)
+  // - 2002::/16 (6to4 — can embed private/metadata IPv4 addresses)
+  if ((g0 & 0xe000) !== 0x2000) return false
+  if (g0 === 0x2002) return false
+  if (g0 === 0x2001 && (g1 & 0xfe00) === 0x0000) return false
+  if (g0 === 0x2001 && g1 === 0x0db8) return false
+  return true
 }
 
 export function validateProviderBaseUrl(value: string, allowedHosts = readEnv('CONCIERGE_LLM_ALLOWED_HOSTS') ?? ''): string {
@@ -43,7 +71,8 @@ export function validateProviderBaseUrl(value: string, allowedHosts = readEnv('C
   if (localBase && url.href.replace(/\/+$/, '') === localBase) return localBase
   const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
   const hosts = [...DEFAULT_HOSTS, ...allowedHosts.split(',').map(host => host.trim().toLowerCase())]
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+  if (url.protocol !== 'https:' || (url.port && url.port !== '443') ||
+      url.username || url.password || url.search || url.hash ||
       !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(hostname) ||
       !hosts.includes(hostname)) throw new Error('INVALID_PROVIDER_URL')
   return url.href.replace(/\/+$/, '')

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import pg from 'pg'
-import { configuredValue } from '../_shared/environment.ts'
+import { allowsLocalDefaults, configuredValue } from '../_shared/environment.ts'
 import { handleCorsPreflight } from '../_shared/cors.ts'
 import { getOrCreateRequestId, getClientIp, jsonResponse } from '../_shared/request.ts'
 import { toErrorResponse, AppError } from '../_shared/errors.ts'
@@ -89,7 +89,7 @@ export async function handlePublicApi(req: Request, ctx: FunctionContext = {}): 
     const clientIp = getClientIp(req)
 
     // 2. Global IP Rate Limit (60 req / min, 600 for local test loopback)
-    const limit = clientIp === '127.0.0.1' || clientIp === '::1' ? 600 : 60
+    const limit = allowsLocalDefaults() && (clientIp === '127.0.0.1' || clientIp === '::1') ? 600 : 60
     await assertRateLimit(pool, {
       key: `public:${clientIp}`,
       limit,

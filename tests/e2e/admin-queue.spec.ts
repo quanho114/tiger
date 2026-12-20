@@ -260,7 +260,7 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
       })
     })
 
-    for (const endpoint of ['categories', 'settings/hours', 'settings/closures', 'seating-areas', 'delivery-zones', 'audit', 'invoices']) {
+    for (const endpoint of ['categories', 'settings/hours', 'settings/closures', 'seating-areas', 'delivery-zones', 'audit', 'invoices', 'reservations']) {
       await page.route(`**/functions/v1/admin-api/${endpoint}*`, route =>
         route.fulfill({ json: { data: { items: [] } } }))
     }
@@ -344,7 +344,7 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByText('Bàn đang phục vụ')).toBeVisible()
     await expect(page.getByText('DIN-260919-001')).toBeVisible()
     await expect(page.getByText('Bàn 01 - Sân Vườn')).toBeVisible()
-    await page.getByRole('button', { name: 'Mang về / Giao', exact: true }).click()
+    await page.getByRole('button', { name: 'Giao hàng', exact: true }).click()
     await expect(page.getByText('DEL-260919-002')).toBeVisible()
     await expect(page.getByText('DIN-260919-001')).toHaveCount(0)
     await page.getByRole('button', { name: 'Tại bàn', exact: true }).click()
@@ -360,6 +360,16 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByRole('heading', { name: /hàng đợi đơn hàng/i })).toBeVisible()
     await expect(page.getByText('DIN-260919-001')).toBeVisible()
     await expect(page.getByText('DEL-260919-002')).toBeVisible()
+
+    const channel = page.getByRole('group', { name: 'Kênh bán' })
+    await channel.getByRole('button', { name: 'Giao hàng' }).click()
+    await expect(channel.getByRole('button', { name: 'Giao hàng' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page).toHaveURL(/type=delivery/)
+    const status = page.getByRole('group', { name: 'Trạng thái đơn' })
+    await status.getByRole('button', { name: 'Từ chối', exact: true }).click()
+    await expect(page).toHaveURL(/status=rejected/)
+    await status.getByRole('button', { name: 'Tất cả' }).click()
+    await channel.getByRole('button', { name: 'Tất cả' }).click()
 
     // Click "Chi tiết" or row to open Order Detail modal
     await page.getByRole('button', { name: 'Chi tiết', exact: true }).first().click()
@@ -379,6 +389,151 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByRole('heading', { name: /Chi tiết Đơn hàng.*DIN-260919-001/i })).not.toBeVisible()
   })
 
+  test('Admin order-note conflict preserves the draft and displays the latest saved version', async ({ page }) => {
+    const orderId = '00000000-0000-4000-8000-000000000101'
+    const order = { ...mockOrderDetailPayload.data.order, id: orderId }
+    let attempts = 0
+
+    await page.route(`**/functions/v1/admin-api/orders/${orderId}`, route =>
+      route.fulfill({ json: { data: { ...mockOrderDetailPayload.data, order } } }))
+    await page.route(`**/functions/v1/admin-api/orders/${orderId}/note`, async route => {
+      expect(route.request().method()).toBe('PATCH')
+      const body = route.request().postDataJSON()
+      expect(body).toEqual({ internal_note: 'Bếp chuẩn bị phần riêng', expected_version: order.version })
+      if (++attempts === 1) {
+        order.internal_note = 'Quản lý đã xác nhận dị ứng'
+        order.version++
+        return route.fulfill({ status: 409, json: { error: { code: 'VERSION_CONFLICT', message: 'Đơn đã thay đổi' } } })
+      }
+
+      order.internal_note = body.internal_note
+      order.version++
+      return route.fulfill({ json: { data: order } })
+    })
+
+    await page.goto(`/admin/orders?orderId=${orderId}`)
+    const dialog = page.getByRole('dialog', { name: /Chi tiết đơn hàng/i })
+    const note = dialog.getByRole('textbox', { name: /Ghi chú nội bộ/i })
+    await expect(note).toHaveValue('Bàn quen của quản lý')
+    await note.fill('Bếp chuẩn bị phần riêng')
+    const save = dialog.getByRole('button', { name: 'Lưu ghi chú' })
+    await save.click()
+    await expect(dialog.getByRole('alert')).toContainText('Đối chiếu ghi chú')
+    await expect(dialog.getByText('Quản lý đã xác nhận dị ứng')).toBeVisible()
+    await expect(note).toHaveValue('Bếp chuẩn bị phần riêng')
+    await save.click()
+    await expect(dialog).toContainText('Đã lưu ghi chú nội bộ thành công')
+    await expect(dialog.getByText('Quản lý đã xác nhận dị ứng')).toHaveCount(0)
+    expect(attempts).toBe(2)
+  })
+
+  test('Admin creates an order at a newly opened table and keeps the selected portion price', async ({ page }) => {
+    const table = { id: 'table-new', code: 'B02', name: 'Bàn 02', active: true, version: 7, current_visit_id: null as string | null }
+    let opened = 0
+    let created = 0
+    await page.route('**/functions/v1/admin-api/tables', route =>
+      route.fulfill({ json: { data: { items: [table] } } }))
+    await page.route('**/functions/v1/admin-api/tables/table-new/visits', route => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({ expected_table_version: 7 })
+      opened += 1
+      table.current_visit_id = 'visit-new'
+      return route.fulfill({ status: 201, json: { data: { id: 'visit-new', status: 'open' } } })
+    })
+    await page.route('**/functions/v1/admin-api/menu-items?*', route => route.fulfill({
+      json: { data: { total: 1, items: [{
+        id: 'range-dish', category_id: 'grill', category_name: 'Món nướng', name: 'Gà nướng',
+        pricing_mode: 'range', price_vnd: 280000, price_min: 280000, price_max: 300000,
+        allow_dine_in: true, allow_delivery: false,
+      }] } },
+    }))
+    await page.route(/\/functions\/v1\/admin-api\/orders$/, route => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toMatchObject({
+        order_type: 'dine_in',
+        table_id: 'table-new',
+        items: [{ menu_item_id: 'range-dish', quantity: 1, unit_price_vnd: 300000 }],
+      })
+      expect(route.request().headers()['idempotency-key']).toBeTruthy()
+      created += 1
+      return route.fulfill({ status: 201, json: { data: { receipt: { id: 'ord-001' } } } })
+    })
+
+    await page.goto('/admin/orders?action=new')
+    const form = page.getByRole('dialog', { name: /tạo đơn/i })
+    await form.getByRole('button', { name: '300.000đ', exact: true }).click()
+    await expect(form.getByRole('spinbutton', { name: 'Số lượng Gà nướng' })).toHaveValue('1')
+    await form.getByRole('button', { name: 'Tại bàn', exact: true }).click()
+    await expect(form.getByRole('spinbutton', { name: 'Số lượng Gà nướng' })).toHaveValue('1')
+    await form.getByRole('button', { name: /Mở B02/ }).click()
+    await expect(form.getByRole('combobox', { name: 'Bàn đang phục vụ' })).toHaveValue('table-new')
+    const submit = form.getByRole('button', { name: 'Gửi đơn hàng' })
+    await expect(submit).toBeInViewport()
+    await submit.click()
+    await expect(page.getByRole('dialog', { name: /Chi tiết đơn hàng.*DIN-260919-001/i })).toBeVisible()
+    expect(opened).toBe(1)
+    expect(created).toBe(1)
+  })
+
+  for (const type of ['delivery', 'takeaway'] as const) {
+    test(`Admin creates a ${type} order and recovers an uncertain request after reload`, async ({ page }) => {
+      await page.route('**/functions/v1/admin-api/tables', route =>
+        route.fulfill({ json: { data: { items: [] } } }))
+      await page.route('**/functions/v1/admin-api/delivery-zones', route => route.fulfill({
+        json: { data: { items: [{ id: 'zone-1', name: 'Nội thành', fee_vnd: 20000, active: true }] } },
+      }))
+      await page.route('**/functions/v1/admin-api/menu-items?*', route => route.fulfill({
+        json: { data: { total: 1, items: [mockMenuItemsPayload.data[0]] } },
+      }))
+
+      let attempts = 0
+      let firstKey: string | undefined
+      await page.route(/\/functions\/v1\/admin-api\/orders$/, route => {
+        expect(route.request().method()).toBe('POST')
+        expect(route.request().postDataJSON()).toEqual({
+          order_type: type,
+          customer_name: 'Khách kiểm thử',
+          customer_phone: '0901234567',
+          note: '',
+          items: [{ menu_item_id: 'dish-1', quantity: 1, unit_price_vnd: 250000 }],
+          ...(type === 'delivery'
+            ? { delivery_zone_id: 'zone-1', address: '10 Đường Kiểm Thử' }
+            : { pickup_time: '18:30' }),
+        })
+        const key = route.request().headers()['idempotency-key']
+        expect(key).toBeTruthy()
+        if (++attempts === 1) {
+          firstKey = key
+          return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Tạm thời mất kết nối' } } })
+        }
+        expect(key).toBe(firstKey)
+        return route.fulfill({ status: 201, json: { data: { receipt: { id: 'ord-001' } } } })
+      })
+
+      await page.goto(`/admin/orders?action=new&createType=${type}`)
+      const form = page.getByRole('dialog', { name: /Tạo đơn hàng/i })
+      await form.getByRole('spinbutton', { name: 'Số lượng Sườn nướng sốt cay' }).fill('1')
+      await form.getByLabel('Tên khách').fill('Khách kiểm thử')
+      await form.getByLabel('Số điện thoại').fill('090 123 4567')
+      if (type === 'delivery') {
+        await form.getByLabel('Khu vực giao').selectOption('zone-1')
+        await form.getByLabel('Địa chỉ', { exact: true }).fill('10 Đường Kiểm Thử')
+        await expect(form.getByText('270.000 đ', { exact: true })).toBeInViewport()
+      } else {
+        await form.getByLabel(/Giờ hẹn lấy món/).fill('18:30')
+        await expect(form.getByText('250.000 đ', { exact: true })).toBeInViewport()
+      }
+      await form.getByRole('button', { name: 'Gửi đơn hàng' }).click()
+      await expect(form.getByRole('alert')).toContainText('Tạm thời mất kết nối')
+      await page.reload()
+      const retry = form.getByRole('button', { name: /kiểm tra \/ thử lại yêu cầu/i })
+      await expect(retry).toBeInViewport()
+      await retry.click()
+      await expect(page.getByRole('dialog', { name: /Chi tiết đơn hàng.*DIN-260919-001/i })).toBeVisible()
+      expect(attempts).toBe(2)
+    })
+  }
+
   test('Admin Tables page renders occupancy, allows viewing QR link, and enforces payment check before closing', async ({
     page,
   }) => {
@@ -386,7 +541,7 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
 
     await expect(page.getByText('Quản lý Bàn & Mã QR')).toBeVisible()
     await expect(page.getByText('Bàn 01')).toBeVisible()
-    await expect(page.getByText('Có khách')).toBeVisible()
+    await expect(page.getByRole('article', { name: 'Bàn 01', exact: true }).getByText('Có khách', { exact: true })).toBeVisible()
 
     // Table 1 has unpaid orders -> Close button is disabled with warning
     const closeBtn = page.getByRole('button', { name: /còn đơn nợ/i })
@@ -394,12 +549,12 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(closeBtn).toBeDisabled()
 
     // Click QR button to view generated QR capability link
-    await page.getByRole('button', { name: /qr/i }).first().click()
-    await expect(page.getByText('Mã QR / Liên kết gọi món (Bàn 01)')).toBeVisible()
-    await expect(page.getByText('valid-hmac-qr-token-demo')).toBeVisible()
+    await page.getByRole('button', { name: 'Xem mã QR', exact: true }).click()
+    const qr = page.getByRole('dialog', { name: 'Mã QR / Liên kết gọi món (Bàn 01)' })
+    await expect(qr.getByText(/valid-hmac-qr-token-demo/)).toBeVisible()
 
     // Close modal
-    await page.getByRole('button', { name: '✕', exact: true }).click()
+    await qr.getByRole('button', { name: 'Đóng', exact: true }).click()
   })
 
   test('Admin Settings page displays operational controls and menu item availability switches', async ({

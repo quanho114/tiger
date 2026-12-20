@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/shared/lib/supabase'
+import { clearSensitiveClientStorage, sanitizeSafeImageUrl } from '@/shared/lib/security'
 import {
   AuthContext,
   type AuthRole,
@@ -45,14 +46,50 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setUser(currentUser)
 
     try {
-      // 1. Check admin_profiles
-      const { data: adminData } = await supabase
+      // 1. Check admin_profiles using explicit bearer token when available
+      const { data: adminData, error: adminErr } = await supabase
         .from('admin_profiles')
         .select('user_id, display_name, active')
         .eq('user_id', currentUser.id)
         .maybeSingle()
 
       if (sequence !== profileSequence.current) return
+      if (adminErr && (adminErr.code === '42501' || adminErr.message?.includes('JWT'))) {
+        // Transient auth token propagation race; retry once after microtask
+        const { data: refreshed } = await supabase.auth.getSession()
+        if (sequence !== profileSequence.current) return
+        if (refreshed.session) {
+          const { data: retryAdmin } = await supabase
+            .from('admin_profiles')
+            .select('user_id, display_name, active')
+            .eq('user_id', currentUser.id)
+            .maybeSingle()
+          if (sequence !== profileSequence.current) return
+          if (retryAdmin && retryAdmin.active) {
+            setRole('admin')
+            setAdminProfile({
+              userId: retryAdmin.user_id,
+              displayName: retryAdmin.display_name,
+              active: retryAdmin.active,
+            })
+            setCustomerProfile(null)
+            setIsLoading(false)
+            return
+          }
+        }
+      }
+      if (adminErr) {
+        clearSensitiveClientStorage()
+        setSession(null)
+        setUser(null)
+        setRole('guest')
+        setCustomerProfile(null)
+        setAdminProfile(null)
+        setError('Không thể xác minh quyền tài khoản')
+        setIsLoading(false)
+        return
+      }
+
       if (adminData && adminData.active) {
         setRole('admin')
         setAdminProfile({
@@ -75,6 +112,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (sequence !== profileSequence.current) return
       if (customerData) {
         if (customerData.deletion_requested_at) {
+          clearSensitiveClientStorage()
           setError('Tài khoản đã được yêu cầu xóa và bị vô hiệu hóa.')
           setRole('guest')
           setCustomerProfile(null)
@@ -88,7 +126,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           userId: customerData.user_id,
           displayName: customerData.display_name,
           phone: customerData.phone,
-          avatarUrl: customerData.avatar_url,
+          avatarUrl: sanitizeSafeImageUrl(customerData.avatar_url),
           marketingOptIn: customerData.marketing_opt_in,
         })
         setAdminProfile(null)
@@ -96,16 +134,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return
       }
 
-      // Default to customer role if signed in via auth
-      setRole('customer')
-      setCustomerProfile({
-        userId: currentUser.id,
-        displayName: currentUser.user_metadata?.full_name || currentUser.email || 'Khách hàng',
-        phone: currentUser.phone || null,
-        avatarUrl: currentUser.user_metadata?.avatar_url || null,
-        marketingOptIn: false,
-      })
+      // A signed-in account without a customer profile is not a valid customer.
+      clearSensitiveClientStorage()
+      setSession(null)
+      setUser(null)
+      setRole('guest')
+      setCustomerProfile(null)
       setAdminProfile(null)
+      setError('Không thể xác minh hồ sơ tài khoản')
     } catch (err: unknown) {
       if (sequence !== profileSequence.current) return
       setError(err instanceof Error ? err.message : 'Không thể tải thông tin tài khoản')
@@ -138,7 +174,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (mounted) {
-        void resolveUserProfile(newSession)
+        setTimeout(() => {
+          if (mounted) {
+            void resolveUserProfile(newSession)
+          }
+        }, 0)
       }
     })
 
@@ -149,12 +189,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [resolveUserProfile])
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (scope?: 'local') => {
     try {
-      await supabase.auth.signOut()
+      await supabase.auth.signOut(scope ? { scope } : undefined)
     } catch {
       // Ignore network errors on signout
     } finally {
+      clearSensitiveClientStorage()
       profileSequence.current++
       profileUserId.current = null
       setSession(null)

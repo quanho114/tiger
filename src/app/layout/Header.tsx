@@ -1,7 +1,8 @@
+import './HomeHeader.css';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { FC } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Calendar, ShoppingBag, Menu, X, Phone, Clock, MapPin, User, LogOut, Settings } from 'lucide-react';
+import { Calendar, ShoppingBag, User, LogOut, Settings } from 'lucide-react';
 import { BotanicalSprig } from '@/shared/ui/BotanicalDecorations';
 import { useCart } from '@/features/cart';
 import { useTableSession } from '@/features/table-session';
@@ -31,21 +32,11 @@ export const Header: FC = () => {
   const isAdmin = role === 'admin';
 
   const [isScrolled, setIsScrolled] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [prevPath, setPrevPath] = useState(location.pathname + location.search);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
-  // Close drawer when route changes during render
-  if (prevPath !== location.pathname + location.search) {
-    setPrevPath(location.pathname + location.search);
-    setMobileMenuOpen(false);
-  }
-
   const activeSection = ROUTE_BY_PATH[location.pathname] ?? 'home';
-  // Cart is contextual: visible on /menu or when cart has items
-  const showMobileCart = location.pathname === '/menu' || totalCount > 0;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -54,26 +45,6 @@ export const Header: FC = () => {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
-
-  // Escape closes the drawer where a keyboard is available
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileMenuOpen]);
-
-  // Lock body scroll while the drawer is open
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const original = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = original;
-    };
-  }, [mobileMenuOpen]);
 
   // Account dropdown: close on outside click / Escape
   useEffect(() => {
@@ -197,7 +168,8 @@ export const Header: FC = () => {
             <button
               type="button"
               onClick={handleLogoClick}
-              className="flex items-center gap-2 sm:gap-3 group focus:outline-none shrink-0 min-w-0 cursor-pointer"
+              data-at-table={!!session || undefined}
+              className="site-brand flex items-center gap-2 sm:gap-3 group focus:outline-none shrink-0 min-w-0 cursor-pointer"
               aria-label="Tiger 345 — Trang chủ"
             >
               <img
@@ -209,15 +181,19 @@ export const Header: FC = () => {
                 <span className="font-['Fraunces',serif] font-bold text-lg sm:text-xl md:text-2xl tracking-tight text-[#234386] leading-none whitespace-nowrap">
                   Tiger 345<span className="text-[#ed7328]">.</span>
                 </span>
-                <span className="text-[8px] sm:text-[9px] md:text-[10px] tracking-[0.16em] sm:tracking-[0.22em] font-semibold uppercase text-[#ed7328] mt-0.5 whitespace-nowrap">
-                  Ẩm Thực Đương Đại
-                </span>
+                <img
+                  src="/brand/tiger345/vector/tiger-tagline.svg"
+                  alt="Ẩm thực đương đại"
+                  className="w-[120px] sm:w-[132px] md:w-[150px] h-auto mt-0.5"
+                />
               </div>
             </button>
 
             {/* Desktop Navigation Links - Be Vietnam Pro 14px / 600 with single shared sliding underline */}
             <nav ref={navRef} className="relative hidden md:flex items-center gap-8 lg:gap-10 py-1">
               {NAV_LINKS.map((link) => {
+                // The adjacent booking button already leads to this destination.
+                if (location.pathname === '/' && link.id === 'reservation') return null;
                 const isActive = activeSection === link.id;
                 return (
                   <NavLink
@@ -253,12 +229,12 @@ export const Header: FC = () => {
             </nav>
 
             {/* Right Action Controls — Logo → Nav → Cart → CTA → Divider → Slogan → Account */}
-            <div className="flex items-center gap-1 sm:gap-2 md:gap-0 shrink-0">
+            <div className="site-actions flex items-center gap-1 sm:gap-2 md:gap-0 shrink-0">
 
               {/* Active Table Session Indicator */}
               {session && (
                 <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1 rounded-full bg-[#ed7328]/10 text-[#ed7328] border border-[#ed7328]/25 text-xs font-semibold shadow-2xs md:mr-4"
+                  className="site-table inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1 rounded-full bg-[#ed7328]/10 text-[#ed7328] border border-[#ed7328]/25 text-xs font-semibold shadow-2xs md:mr-4"
                   title={`Đang gọi món tại ${session.tableName}`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-[#ed7328] animate-pulse" />
@@ -284,29 +260,18 @@ export const Header: FC = () => {
                 </button>
               </div>
 
-              {/* Mobile Compact Booking Pill */}
-              <button
-                type="button"
-                onClick={() => navigate('/reservation')}
-                aria-label="Đặt bàn"
-                className={`inline-flex md:hidden items-center justify-center gap-1 px-3 py-2 max-[380px]:px-2.5 rounded-full bg-[#234386] text-white text-xs font-semibold shadow-xs active:scale-95 transition-all whitespace-nowrap ${showMobileCart ? 'max-[360px]:hidden' : ''}`}
-              >
-                <Calendar size={13} />
-                <span className={showMobileCart ? 'max-[440px]:hidden' : 'max-[380px]:hidden'}>Đặt bàn</span>
-              </button>
-
               {/* Desktop Primary Booking Button - Be Vietnam Pro 14px / 600 (Image A) */}
               <button
                 type="button"
                 onClick={() => navigate('/reservation')}
-                className="hidden md:inline-flex font-['Be_Vietnam_Pro',sans-serif] items-center gap-2 bg-[#234386] hover:bg-[#1a3468] text-[#ffffff] px-5 sm:px-6 py-2.5 rounded-full text-[14px] font-semibold shadow-xs hover:shadow-sm transition-all duration-200 hover:-translate-y-0.5 md:ml-5 max-xl:order-3"
+                className="site-header-booking hidden md:inline-flex font-['Be_Vietnam_Pro',sans-serif] items-center gap-2 bg-[#234386] hover:bg-[#1a3468] text-[#ffffff] px-5 sm:px-6 py-2.5 rounded-full text-[14px] font-semibold shadow-xs hover:shadow-sm transition-all duration-200 hover:-translate-y-0.5 md:ml-5 max-xl:order-3"
               >
                 <Calendar size={15} />
                 <span>Đặt bàn ngay</span>
               </button>
 
               {/* Top Right Corner Handwritten Accent (Dancing Script 500-600) — desktop xl only */}
-              <div className="hidden xl:flex items-center gap-1.5 xl:ml-5 xl:pl-5 border-l border-[#d2b68c]/35">
+              <div className="site-header-motto hidden xl:flex items-center gap-1.5 xl:ml-5 xl:pl-5 border-l border-[#d2b68c]/35">
                 <BotanicalSprig className="w-5 h-5 -rotate-12" color="#4a6741" />
                 <span className="font-['Dancing_Script',cursive] text-[18px] text-[#4a6741] font-semibold tracking-tight whitespace-nowrap">
                   Good Food, Brighter Days
@@ -439,188 +404,12 @@ export const Header: FC = () => {
                 )}
               </div>
 
-              {/* Mobile Menu Hamburger */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="flex items-center justify-center w-9 h-9 rounded-full text-[#234386] md:hidden hover:bg-black/5 active:scale-95 transition-all"
-                aria-label="Mở menu"
-                aria-expanded={mobileMenuOpen}
-              >
-                <Menu size={22} />
-              </button>
-
             </div>
 
           </div>
         </div>
       </header>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-200"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Menu điều hướng"
-            className="w-[85%] max-w-[320px] bg-[#fbf9f6] h-full h-[100dvh] p-5 flex flex-col justify-between shadow-2xl overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div>
-              <div className="flex items-center justify-between pb-5 border-b border-[#d2b68c]/30">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    handleLogoClick();
-                  }}
-                  className="flex items-center gap-2.5 focus:outline-none cursor-pointer"
-                  aria-label="Tiger 345 — Trang chủ"
-                >
-                  <img
-                    src="/tiger.svg"
-                    alt="Logo Tiger 345"
-                    className="w-8 h-8 rounded-full object-contain shadow-xs"
-                  />
-                  <span className="font-['Fraunces',serif] font-bold text-xl text-[#234386]">
-                    Tiger 345<span className="text-[#ed7328]">.</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-center w-9 h-9 rounded-full text-[#000000]/60 hover:bg-black/5 active:scale-95 transition-all"
-                  aria-label="Đóng menu"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              {/* Mobile nav links — routes with active state */}
-              <nav className="flex flex-col gap-2 mt-6">
-                {NAV_LINKS.map((link) => (
-                  <NavLink
-                    key={link.id}
-                    to={link.to}
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      handleNavLinkClick(link.to);
-                    }}
-                    className={({ isActive }) =>
-                      `px-4 py-3.5 rounded-xl text-[15px] font-semibold transition-colors ${isActive
-                        ? 'bg-[#234386] text-white'
-                        : 'text-[#000000]/80 hover:bg-[#d2b68c]/20'
-                      }`
-                    }
-                  >
-                    {link.name}
-                  </NavLink>
-                ))}
-              </nav>
-
-              <div className="mt-6 pt-6 border-t border-[#d2b68c]/30 flex flex-col gap-3">
-                {isAuthenticated ? (
-                  <div className="flex flex-col gap-2">
-                    {isAdmin ? (
-                      <>
-                        <Link
-                          to="/admin"
-                          onClick={() => setMobileMenuOpen(false)}
-                          className="flex items-center justify-between px-4 py-3.5 rounded-full bg-[#234386] text-white font-semibold text-sm shadow-xs transition-colors"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Settings size={16} />
-                            <span>Trang quản trị</span>
-                          </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 font-bold">
-                            Quản trị viên
-                          </span>
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            handleSignOut();
-                          }}
-                          className="flex items-center justify-center gap-2 border border-rose-300 text-rose-600 py-2.5 rounded-full font-semibold text-sm hover:bg-rose-50 transition-colors"
-                        >
-                          <LogOut size={15} />
-                          <span>Đăng xuất ({displayName})</span>
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <NavLink
-                          to="/account"
-                          onClick={() => setMobileMenuOpen(false)}
-                          className="flex items-center justify-center gap-2 bg-[#234386]/10 text-[#234386] py-3.5 rounded-full font-semibold text-sm shadow-xs"
-                        >
-                          <User size={16} className="text-[#ed7328]" />
-                          <span>Tài khoản ({displayName})</span>
-                        </NavLink>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            handleSignOut();
-                          }}
-                          className="flex items-center justify-center gap-2 text-stone-500 py-2 text-xs font-medium hover:text-rose-600"
-                        >
-                          <LogOut size={14} />
-                          <span>Đăng xuất</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <NavLink
-                    to="/login"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-center gap-2 border border-[#d2b68c] text-[#234386] py-3.5 rounded-full font-semibold text-sm shadow-xs"
-                  >
-                    <User size={16} className="text-[#ed7328]" />
-                    <span>Đăng nhập / Đăng ký</span>
-                  </NavLink>
-                )}
-                <button
-                  type="button"
-                  onClick={() => navigate('/reservation')}
-                  className="flex items-center justify-center gap-2 bg-[#234386] text-white py-3.5 rounded-full font-semibold text-sm shadow-xs active:scale-[0.99] transition-transform"
-                >
-                  <Calendar size={16} />
-                  <span>Đặt bàn trực tuyến</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  className="flex items-center justify-center gap-2 bg-white border border-[#d2b68c] text-[#234386] py-3.5 rounded-full font-semibold text-sm shadow-xs active:scale-[0.99] transition-transform"
-                >
-                  <ShoppingBag size={16} />
-                  <span>Giỏ món giao ({totalCount})</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="text-xs text-[#000000]/60 space-y-2 pt-4 mt-6 border-t border-[#d2b68c]/25">
-              <a href="tel:0902809929" className="flex items-center gap-2">
-                <Phone size={13} className="text-[#ed7328] shrink-0" />
-                <span>Hotline: 090 280 99 29</span>
-              </a>
-              <div className="flex items-center gap-2">
-                <Clock size={13} className="text-[#ed7328] shrink-0" />
-                <span>10:00 – 22:30 · Thứ 2 – Chủ Nhật</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <MapPin size={13} className="text-[#ed7328] shrink-0" />
-                <span>17 Đường Số 1, Vĩnh An, Vĩnh Cửu, Đồng Nai</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

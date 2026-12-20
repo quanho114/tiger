@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import pg from 'pg'
 import { handlePublicApi } from '../../supabase/functions/public-api/index.ts'
 import { ConciergeLlmOrchestrator } from '../../supabase/functions/_shared/concierge/llm.ts'
@@ -18,6 +18,7 @@ const actor = { authenticated_user_id: null }
 const adapter = vi.fn(async () => ({ reply_text: 'Chào bạn, mình có thể giúp chọn món. Bạn muốn ăn gì?', tool_calls: [],
   tokens_used: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } }))
 beforeAll(async () => { await ensureConciergePostgresSessionTable(pool); setConciergeFeatureFlagsForTesting({}) })
+beforeEach(async () => { await pool.query('DELETE FROM public.rate_limit_buckets') })
 afterEach(() => { adapter.mockClear() })
 afterAll(async () => {
   setConciergeFeatureFlagsForTesting(null)

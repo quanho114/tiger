@@ -1,3 +1,4 @@
+import { sanitizeSafeImageUrl } from '@/shared/lib/security'
 import { DraftCartPreview } from '../DraftCartPreview'
 import { DraftCartReview } from '../DraftCartReview'
 import { useCart } from '@/features/cart'
@@ -75,9 +76,10 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
   const latestReply = [...messages].reverse().find((message) => message.sender === 'concierge' && message.delivery !== 'pending' && message.delivery !== 'interrupted')
   const renderCard = (card: ConciergeCard, idx: number, stale: boolean) => {
     switch (card.type) {
-      case 'menu_item_detail':
+      case 'menu_item_detail': {
+        const detailImg = sanitizeSafeImageUrl(card.item.image_url)
         return <article key={card.item.id} className="max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white text-sm">
-          {card.item.image_url && <img src={card.item.image_url} alt="" className="h-36 w-full object-cover" loading="lazy" />}
+          {detailImg && <img src={detailImg} alt="" className="h-36 w-full object-cover" loading="lazy" />}
           <div className="space-y-2 p-4">
             <h4 className="font-semibold text-[#173866]">{card.item.name}</h4>
             <p className="font-semibold">{card.item.pricing_mode === 'market' ? 'Giá thị trường · hỏi nhân viên' :
@@ -91,9 +93,11 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
             <p className="text-stone-600">Mô tả chưa phải danh sách nguyên liệu đầy đủ. Nếu có dị ứng, hãy hỏi nhân viên để xác nhận với bếp.</p>
           </div>
         </article>
-      case 'draft_suggestion':
+      }
+      case 'draft_suggestion': {
+        const suggestionImg = sanitizeSafeImageUrl(card.item.image_url)
         return <div key={card.suggestion_id} className="w-[210px] shrink-0 overflow-hidden rounded-2xl border border-stone-200 bg-white text-sm">
-          {card.item.image_url && <img src={card.item.image_url} alt="" className="h-28 w-full object-cover" loading="lazy" />}
+          {suggestionImg && <img src={suggestionImg} alt="" className="h-28 w-full object-cover" loading="lazy" />}
           <div className="p-3">
           <p className="text-xs text-stone-600">Gợi ý · Chưa chọn</p>
           <strong>{card.item.name}</strong><p>{card.item.price_vnd.toLocaleString('vi-VN')} đ</p>
@@ -102,6 +106,7 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
             onClick={() => mutateDraft({ type: 'add_item', pending_suggestion_id: card.suggestion_id, menu_item_id: card.item.id, quantity: 1, note: '' })}>Chọn vào giỏ nháp</button>
           </div>
         </div>
+      }
 
       case 'meal_plan':
         return <div key={card.plan_id} className="rounded-xl border border-stone-300 bg-white p-4 text-sm">

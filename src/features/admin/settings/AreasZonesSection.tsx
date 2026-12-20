@@ -1,5 +1,6 @@
 import { useState, type FC, type FormEvent } from 'react'
 import { Building2, Truck, Plus, Edit2, Trash2, X, Check } from 'lucide-react'
+import { Dialog } from '@/shared/ui/Dialog'
 import { adminApi } from '@/shared/lib/api/client'
 import { ApiError } from '@/shared/lib/api/types'
 import type { AdminSeatingArea, AdminDeliveryZone } from '../types'
@@ -25,6 +26,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   const [areaSortOrder, setAreaSortOrder] = useState<number>(0)
   const [areaActive, setAreaActive] = useState<boolean>(true)
   const [isSubmittingArea, setIsSubmittingArea] = useState<boolean>(false)
+  const [areaError, setAreaError] = useState<string | null>(null)
 
   // Delivery Zone State
   const [isCreateZoneOpen, setIsCreateZoneOpen] = useState<boolean>(false)
@@ -36,11 +38,13 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   const [zoneSortOrder, setZoneSortOrder] = useState<number>(0)
   const [zoneActive, setZoneActive] = useState<boolean>(true)
   const [isSubmittingZone, setIsSubmittingZone] = useState<boolean>(false)
+  const [zoneError, setZoneError] = useState<string | null>(null)
 
   // --------------------------------------------------------------------------
   // Seating Areas Handlers
   // --------------------------------------------------------------------------
   const handleOpenCreateArea = () => {
+    setAreaError(null)
     setEditingArea(null)
     setAreaCode('')
     setAreaName('')
@@ -50,6 +54,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   }
 
   const handleOpenEditArea = (area: AdminSeatingArea) => {
+    setAreaError(null)
     setEditingArea(area)
     setAreaCode(area.code)
     setAreaName(area.name)
@@ -59,8 +64,10 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
 
   const handleSaveArea = async (e: FormEvent) => {
     e.preventDefault()
+    if (isSubmittingArea) return
+    setAreaError(null)
     if (!areaCode.trim() || !areaName.trim()) {
-      alert('Vui lòng nhập mã và tên khu vực bàn')
+      setAreaError('Vui lòng nhập mã và tên khu vực bàn')
       return
     }
 
@@ -89,10 +96,10 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
       await onReload()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        onNotify('Xung đột phiên bản khu vực. Đang tải lại...', 'error')
+        setAreaError('Khu vực đã thay đổi. Đóng hộp thoại rồi mở lại để tiếp tục.')
         await onReload()
       } else {
-        onNotify(err instanceof Error ? err.message : 'Lỗi khi lưu khu vực bàn', 'error')
+        setAreaError(err instanceof Error ? err.message : 'Lỗi khi lưu khu vực bàn')
       }
     } finally {
       setIsSubmittingArea(false)
@@ -114,6 +121,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   // Delivery Zones Handlers
   // --------------------------------------------------------------------------
   const handleOpenCreateZone = () => {
+    setZoneError(null)
     setEditingZone(null)
     setZoneName('')
     setZoneDescription('')
@@ -125,6 +133,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   }
 
   const handleOpenEditZone = (zone: AdminDeliveryZone) => {
+    setZoneError(null)
     setEditingZone(zone)
     setZoneName(zone.name)
     setZoneDescription(zone.description || '')
@@ -136,8 +145,10 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
 
   const handleSaveZone = async (e: FormEvent) => {
     e.preventDefault()
+    if (isSubmittingZone) return
+    setZoneError(null)
     if (!zoneName.trim()) {
-      alert('Vui lòng nhập tên khu vực giao hàng')
+      setZoneError('Vui lòng nhập tên khu vực giao hàng')
       return
     }
 
@@ -147,7 +158,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
         name: zoneName.trim(),
         description: zoneDescription.trim() || null,
         fee_vnd: Number(zoneFeeVnd),
-        free_threshold_vnd: zoneFreeThresholdVnd ? Number(zoneFreeThresholdVnd) : null,
+        free_threshold_vnd: zoneFreeThresholdVnd,
         sort_order: Number(zoneSortOrder),
         active: zoneActive,
       }
@@ -167,10 +178,10 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
       await onReload()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        onNotify('Xung đột phiên bản khu vực giao hàng. Đang tải lại...', 'error')
+        setZoneError('Vùng giao hàng đã thay đổi. Đóng hộp thoại rồi mở lại để tiếp tục.')
         await onReload()
       } else {
-        onNotify(err instanceof Error ? err.message : 'Lỗi khi lưu khu vực ship', 'error')
+        setZoneError(err instanceof Error ? err.message : 'Lỗi khi lưu vùng giao hàng')
       }
     } finally {
       setIsSubmittingZone(false)
@@ -186,6 +197,18 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Lỗi khi xóa khu vực giao hàng', 'error')
     }
+  }
+
+  const closeArea = () => {
+    if (isSubmittingArea) return
+    setIsCreateAreaOpen(false)
+    setEditingArea(null)
+  }
+
+  const closeZone = () => {
+    if (isSubmittingZone) return
+    setIsCreateZoneOpen(false)
+    setEditingZone(null)
   }
 
   return (
@@ -216,65 +239,31 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
           </button>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left text-xs">
-            <thead className="text-slate-500 bg-slate-50 border-b border-slate-200 font-semibold">
-              <tr>
-                <th className="py-2.5 px-3">Mã khu vực</th>
-                <th className="py-2.5 px-3">Tên khu vực</th>
-                <th className="py-2.5 px-3">Thứ tự</th>
-                <th className="py-2.5 px-3">Trạng thái</th>
-                <th className="py-2.5 px-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {seatingAreas.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400">
-                    Chưa có khu vực bàn nào được tạo
-                  </td>
-                </tr>
-              ) : (
-                seatingAreas.map((area) => (
-                  <tr key={area.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-3 font-mono font-bold text-blue-600">{area.code}</td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{area.name}</td>
-                    <td className="py-2.5 px-3 font-mono text-slate-400">{area.sort_order}</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                          area.active
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-500 border-slate-200'
-                        }`}
-                      >
-                        {area.active ? 'Hoạt động' : 'Tạm khóa'}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditArea(area)}
-                        className="p-1 text-slate-500 hover:text-blue-600 rounded transition inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        <span>Sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteArea(area)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        {seatingAreas.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-600">Chưa có khu vực bàn.</p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {seatingAreas.map((area) => (
+              <li key={area.id} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">{area.name}</h3>
+                  <span className={`rounded-full px-2 py-1 text-xs font-medium ${area.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                    {area.active ? 'Hoạt động' : 'Tạm dừng'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">{area.code} · Thứ tự {area.sort_order}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button type="button" aria-label={`Sửa ${area.name}`} className="elera-btn-secondary" onClick={() => handleOpenEditArea(area)}>
+                    <Edit2 size={14} aria-hidden="true" /> Sửa
+                  </button>
+                  <button type="button" aria-label={`Xóa ${area.name}`} className="elera-btn-secondary text-rose-700" onClick={() => handleDeleteArea(area)}>
+                    <Trash2 size={14} aria-hidden="true" /> Xóa
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Delivery Zones Section */}
@@ -303,312 +292,273 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
           </button>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left text-xs">
-            <thead className="text-slate-500 bg-slate-50 border-b border-slate-200 font-semibold">
-              <tr>
-                <th className="py-2.5 px-3">Khu vực ship</th>
-                <th className="py-2.5 px-3">Phí giao hàng</th>
-                <th className="py-2.5 px-3">Miễn phí ship từ</th>
-                <th className="py-2.5 px-3">Mô tả phạm vi</th>
-                <th className="py-2.5 px-3">Trạng thái</th>
-                <th className="py-2.5 px-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {deliveryZones.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
-                    Chưa có khu vực giao hàng nào được cấu hình
-                  </td>
-                </tr>
-              ) : (
-                deliveryZones.map((zone) => (
-                  <tr key={zone.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{zone.name}</td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-blue-600">
-                      {zone.fee_vnd.toLocaleString('vi-VN')}đ
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-emerald-600 font-medium">
-                      {zone.free_threshold_vnd
-                        ? `${zone.free_threshold_vnd.toLocaleString('vi-VN')}đ`
-                        : 'Không hỗ trợ'}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-500 text-[11px]">{zone.description || '—'}</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                          zone.active
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-500 border-slate-200'
-                        }`}
-                      >
-                        {zone.active ? 'Hoạt động' : 'Tạm dừng'}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditZone(zone)}
-                        className="p-1 text-slate-500 hover:text-blue-600 rounded transition inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        <span>Sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteZone(zone)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        {deliveryZones.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-600">Chưa có vùng giao hàng.</p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {deliveryZones.map((zone) => (
+              <li key={zone.id} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">{zone.name}</h3>
+                  <span className={`rounded-full px-2 py-1 text-xs font-medium ${zone.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                    {zone.active ? 'Hoạt động' : 'Tạm dừng'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">Phí {zone.fee_vnd.toLocaleString('vi-VN')} đ · {zone.free_threshold_vnd === null ? 'Không miễn phí' : `Miễn phí từ ${zone.free_threshold_vnd.toLocaleString('vi-VN')} đ`}</p>
+                {zone.description && <p className="text-xs text-slate-600">{zone.description}</p>}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button type="button" aria-label={`Sửa ${zone.name}`} className="elera-btn-secondary" onClick={() => handleOpenEditZone(zone)}>
+                    <Edit2 size={14} aria-hidden="true" /> Sửa
+                  </button>
+                  <button type="button" aria-label={`Xóa ${zone.name}`} className="elera-btn-secondary text-rose-700" onClick={() => handleDeleteZone(zone)}>
+                    <Trash2 size={14} aria-hidden="true" /> Xóa
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Modal: Seating Area Create / Edit */}
       {(isCreateAreaOpen || editingArea) && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md shadow-xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                {editingArea ? `Sửa Khu Vực: ${editingArea.name}` : 'Thêm Khu Vực Bàn Mới'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCreateAreaOpen(false)
-                  setEditingArea(null)
-                }}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <Dialog isOpen onClose={closeArea} title={editingArea ? `Sửa Khu Vực: ${editingArea.name}` : 'Thêm Khu Vực Bàn Mới'}
+          className="admin-settings-dialog max-w-md" closeOnOverlayClick={false}>
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              {editingArea ? `Sửa Khu Vực: ${editingArea.name}` : 'Thêm Khu Vực Bàn Mới'}
+            </h3>
+            <button
+              type="button"
+              aria-label="Đóng hộp thoại"
+              onClick={closeArea}
+              disabled={isSubmittingArea}
+              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveArea} className="space-y-4 text-xs">
+            <div>
+              <label htmlFor="area-code" className="block font-semibold text-slate-700 mb-1">
+                Mã khu vực (Code) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="area-code"
+                type="text"
+                required
+                placeholder="VD: INDOOR, OUTDOOR, ROOFTOP, VIP"
+                value={areaCode}
+                onChange={(e) => setAreaCode(e.target.value.toUpperCase())}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
             </div>
 
-            <form onSubmit={handleSaveArea} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Mã khu vực (Code) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="VD: INDOOR, OUTDOOR, ROOFTOP, VIP"
-                  value={areaCode}
-                  onChange={(e) => setAreaCode(e.target.value.toUpperCase())}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
+            <div>
+              <label htmlFor="area-name" className="block font-semibold text-slate-700 mb-1">
+                Tên hiển thị khu vực <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="area-name"
+                type="text"
+                required
+                placeholder="VD: Sảnh Tầng 1, Sân Thượng Thoáng Mát"
+                value={areaName}
+                onChange={(e) => setAreaName(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tên hiển thị khu vực <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="VD: Sảnh Tầng 1, Sân Thượng Thoáng Mát"
-                  value={areaName}
-                  onChange={(e) => setAreaName(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
+            <div>
+              <label htmlFor="area-sort" className="block font-semibold text-slate-700 mb-1">
+                Thứ tự hiển thị
+              </label>
+              <input
+                id="area-sort"
+                type="number"
+                value={areaSortOrder}
+                onChange={(e) => setAreaSortOrder(Number(e.target.value))}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Thứ tự hiển thị
-                </label>
-                <input
-                  type="number"
-                  value={areaSortOrder}
-                  onChange={(e) => setAreaSortOrder(Number(e.target.value))}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="checkbox"
+                id="areaActiveCheck"
+                checked={areaActive}
+                onChange={(e) => setAreaActive(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+              />
+              <label htmlFor="areaActiveCheck" className="font-medium text-slate-700">
+                Khu vực đang mở cửa tiếp khách
+              </label>
+            </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="areaActiveCheck"
-                  checked={areaActive}
-                  onChange={(e) => setAreaActive(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
-                />
-                <label htmlFor="areaActiveCheck" className="font-medium text-slate-700">
-                  Khu vực đang mở cửa tiếp khách
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateAreaOpen(false)
-                    setEditingArea(null)
-                  }}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingArea}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-                >
-                  {isSubmittingArea ? (
-                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Check className="w-3.5 h-3.5" />
-                  )}
-                  <span>Lưu Khu Vực</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            {areaError && <p role="alert" className="admin-inline-warning">{areaError}</p>}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={closeArea}
+                disabled={isSubmittingArea}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingArea}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+              >
+                {isSubmittingArea ? (
+                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>Lưu Khu Vực</span>
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
 
       {/* Modal: Delivery Zone Create / Edit */}
       {(isCreateZoneOpen || editingZone) && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md shadow-xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                {editingZone ? `Sửa Vùng Giao: ${editingZone.name}` : 'Thêm Khu Vực Giao Hàng Mới'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCreateZoneOpen(false)
-                  setEditingZone(null)
-                }}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <Dialog isOpen onClose={closeZone} title={editingZone ? `Sửa Vùng Giao: ${editingZone.name}` : 'Thêm Khu Vực Giao Hàng Mới'}
+          className="admin-settings-dialog max-w-md" closeOnOverlayClick={false}>
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              {editingZone ? `Sửa Vùng Giao: ${editingZone.name}` : 'Thêm Khu Vực Giao Hàng Mới'}
+            </h3>
+            <button
+              type="button"
+              aria-label="Đóng hộp thoại"
+              onClick={closeZone}
+              disabled={isSubmittingZone}
+              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveZone} className="space-y-4 text-xs">
+            <div>
+              <label htmlFor="zone-name" className="block font-semibold text-slate-700 mb-1">
+                Tên khu vực ship <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="VD: Nội thành (< 3km), Ngoại ô (3-7km)"
+                id="zone-name"
+                value={zoneName}
+                onChange={(e) => setZoneName(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
             </div>
 
-            <form onSubmit={handleSaveZone} className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tên khu vực ship <span className="text-rose-500">*</span>
+                <label htmlFor="zone-fee" className="block font-semibold text-slate-700 mb-1">
+                  Phí giao hàng (VNĐ) <span className="text-rose-500">*</span>
                 </label>
                 <input
-                  type="text"
-                  required
-                  placeholder="VD: Nội thành (< 3km), Ngoại ô (3-7km)"
-                  value={zoneName}
-                  onChange={(e) => setZoneName(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Phí giao hàng (VNĐ) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    required
-                    value={zoneFeeVnd}
-                    onChange={(e) => setZoneFeeVnd(Number(e.target.value))}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Miễn ship từ (VNĐ)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10000}
-                    placeholder="Không miễn phí"
-                    value={zoneFreeThresholdVnd ?? ''}
-                    onChange={(e) =>
-                      setZoneFreeThresholdVnd(e.target.value ? Number(e.target.value) : null)
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Mô tả chi tiết / Phường xã áp dụng
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Ghi rõ bán kính hoặc các phường được phục vụ..."
-                  value={zoneDescription}
-                  onChange={(e) => setZoneDescription(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Thứ tự ưu tiên
-                </label>
-                <input
+                  id="zone-fee"
                   type="number"
-                  value={zoneSortOrder}
-                  onChange={(e) => setZoneSortOrder(Number(e.target.value))}
+                  min={0}
+                  step={1}
+                  required
+                  value={zoneFeeVnd}
+                  onChange={(e) => setZoneFeeVnd(Number(e.target.value))}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="zoneActiveCheck"
-                  checked={zoneActive}
-                  onChange={(e) => setZoneActive(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
-                />
-                <label htmlFor="zoneActiveCheck" className="font-medium text-slate-700">
-                  Đang mở nhận đơn giao tới vùng này
+              <div>
+                <label htmlFor="zone-threshold" className="block font-semibold text-slate-700 mb-1">
+                  Miễn ship từ (VNĐ)
                 </label>
+                <input
+                  id="zone-threshold"
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="Không miễn phí"
+                  value={zoneFreeThresholdVnd ?? ''}
+                  onChange={(e) =>
+                    setZoneFreeThresholdVnd(e.target.value ? Number(e.target.value) : null)
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
               </div>
+            </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateZoneOpen(false)
-                    setEditingZone(null)
-                  }}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingZone}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-                >
-                  {isSubmittingZone ? (
-                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Check className="w-3.5 h-3.5" />
-                  )}
-                  <span>Lưu Vùng Giao</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div>
+              <label htmlFor="zone-description" className="block font-semibold text-slate-700 mb-1">
+                Mô tả chi tiết / Phường xã áp dụng
+              </label>
+              <textarea
+                id="zone-description"
+                rows={2}
+                placeholder="Ghi rõ bán kính hoặc các phường được phục vụ..."
+                value={zoneDescription}
+                onChange={(e) => setZoneDescription(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="zone-sort" className="block font-semibold text-slate-700 mb-1">
+                Thứ tự ưu tiên
+              </label>
+              <input
+                id="zone-sort"
+                type="number"
+                value={zoneSortOrder}
+                onChange={(e) => setZoneSortOrder(Number(e.target.value))}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="checkbox"
+                id="zoneActiveCheck"
+                checked={zoneActive}
+                onChange={(e) => setZoneActive(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+              />
+              <label htmlFor="zoneActiveCheck" className="font-medium text-slate-700">
+                Đang mở nhận đơn giao tới vùng này
+              </label>
+            </div>
+
+            {zoneError && <p role="alert" className="admin-inline-warning">{zoneError}</p>}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={closeZone}
+                disabled={isSubmittingZone}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingZone}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+              >
+                {isSubmittingZone ? (
+                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>Lưu Vùng Giao</span>
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
     </div>
   )

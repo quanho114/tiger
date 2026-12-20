@@ -97,12 +97,17 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
 
   describe('1. Public Catalog & Settings Accessibility', () => {
     it('anon can read active categories and published menu items belonging to active categories', async () => {
+      // Compare the entire visible set with the catalog rules, independent of seed IDs.
+      const active = await pool.query('SELECT id FROM categories WHERE active ORDER BY id')
+      const published = await pool.query(`
+        SELECT m.id FROM menu_items m JOIN categories c ON c.id = m.category_id
+        WHERE m.published AND c.active ORDER BY m.id
+      `)
+      expect(active.rows.length).toBeGreaterThan(0)
+      expect(published.rows.length).toBeGreaterThan(0)
       await runAs('anon', undefined, async (client) => {
-        const categories = await client.query('SELECT count(*) as count FROM categories')
-        expect(Number(categories.rows[0].count)).toBe(6)
-
-        const menuItems = await client.query('SELECT count(*) as count FROM menu_items')
-        expect(Number(menuItems.rows[0].count)).toBe(13)
+        expect((await client.query('SELECT id FROM categories ORDER BY id')).rows).toEqual(active.rows)
+        expect((await client.query('SELECT id FROM menu_items ORDER BY id')).rows).toEqual(published.rows)
       })
     })
 
@@ -117,7 +122,7 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
 
           INSERT INTO menu_items (id, category_id, name, slug, price_vnd, published, available)
           VALUES
-            ('10000000-0000-0000-0000-000000000098', '00000000-0000-0000-0000-000000000001', 'Món chưa công bố', 'mon-chua-cong-bo', 100000, false, true),
+            ('10000000-0000-0000-0000-000000000098', (SELECT id FROM categories WHERE active ORDER BY id LIMIT 1), 'Món chưa công bố', 'mon-chua-cong-bo', 100000, false, true),
             ('10000000-0000-0000-0000-000000000099', '00000000-0000-0000-0000-000000000099', 'Món trong danh mục ẩn', 'mon-danh-muc-an', 100000, true, true)
           ON CONFLICT (id) DO NOTHING;
         `)
@@ -126,15 +131,18 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
       }
 
       await runAs('anon', undefined, async (client) => {
+        // The column grant must reject a wildcard independently of row visibility.
+        await expectRejection(client, 'SELECT * FROM menu_items LIMIT 1', /permission denied/i)
+
         // Querying unpublished item must return 0 rows
         const unpublished = await client.query(
-          "SELECT * FROM menu_items WHERE slug = 'mon-chua-cong-bo'"
+          "SELECT id FROM menu_items WHERE slug = 'mon-chua-cong-bo'"
         )
         expect(unpublished.rows.length).toBe(0)
 
         // Querying item in inactive category must return 0 rows
         const inactiveCatItem = await client.query(
-          "SELECT * FROM menu_items WHERE slug = 'mon-danh-muc-an'"
+          "SELECT id FROM menu_items WHERE slug = 'mon-danh-muc-an'"
         )
         expect(inactiveCatItem.rows.length).toBe(0)
 
@@ -179,14 +187,23 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
           /permission denied/i
         )
 
-        const auditLogs = await client.query('SELECT * FROM audit_logs')
-        expect(auditLogs.rows.length).toBe(0)
+        await expectRejection(
+          client,
+          'SELECT * FROM audit_logs',
+          /permission denied/i
+        )
 
-        const customerProfiles = await client.query('SELECT * FROM customer_profiles')
-        expect(customerProfiles.rows.length).toBe(0)
+        await expectRejection(
+          client,
+          'SELECT * FROM customer_profiles',
+          /permission denied/i
+        )
 
-        const customerAddresses = await client.query('SELECT * FROM customer_addresses')
-        expect(customerAddresses.rows.length).toBe(0)
+        await expectRejection(
+          client,
+          'SELECT * FROM customer_addresses',
+          /permission denied/i
+        )
       })
     })
 
@@ -225,18 +242,18 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
         )
         expect(targetB.rows.length).toBe(0)
 
-        // Customer A can update own display_name
-        await client.query(
-          "UPDATE customer_profiles SET display_name = 'Khách A Mới' WHERE user_id = $1",
-          [FIXTURE_USERS.customerA.id]
+        // Direct PostgREST writes on customer_profiles are revoked (must go through customer-api)
+        await expectRejection(
+          client,
+          `UPDATE customer_profiles SET display_name = 'Khách A Mới' WHERE user_id = '${FIXTURE_USERS.customerA.id}'`,
+          /permission denied/i
         )
 
-        // Customer A attempts to update Customer B's profile -> 0 rows affected
-        const updateB = await client.query(
-          "UPDATE customer_profiles SET display_name = 'Hacked Name' WHERE user_id = $1",
-          [FIXTURE_USERS.customerB.id]
+        await expectRejection(
+          client,
+          `UPDATE customer_profiles SET display_name = 'Hacked Name' WHERE user_id = '${FIXTURE_USERS.customerB.id}'`,
+          /permission denied/i
         )
-        expect(updateB.rowCount).toBe(0)
       })
 
       // Customer B queries
@@ -248,70 +265,74 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
       })
     })
 
-    it('Customer A can manage own addresses, but cannot access Customer B addresses', async () => {
-      let addressAId: string
+    it('Customer A can read own addresses while direct PostgREST writes are revoked, and Customer B cannot access them', async () => {
+      // Seed Customer A address via server/superuser role (simulating customer-api RPC)
+      const insertRes = await pool.query(
+        `INSERT INTO customer_addresses (
+           user_id, label, recipient_name, phone, address_line, is_default
+         ) VALUES (
+           $1, 'Nhà riêng A', 'Khách A', '0911000001', '123 Đường A, Vĩnh An', true
+         ) RETURNING id`,
+        [FIXTURE_USERS.customerA.id]
+      )
+      const addressAId: string = insertRes.rows[0].id
 
-      // Customer A inserts address
-      await runAs('authenticated', FIXTURE_USERS.customerA.id, async (client) => {
-        const insertRes = await client.query(`
-          INSERT INTO customer_addresses (
-            user_id, label, recipient_name, phone, address_line, is_default
-          ) VALUES (
-            '${FIXTURE_USERS.customerA.id}', 'Nhà riêng A', 'Khách A', '0911000001', '123 Đường A, Vĩnh An', true
-          ) RETURNING id
-        `)
-        addressAId = insertRes.rows[0].id
+      try {
+        await runAs('authenticated', FIXTURE_USERS.customerA.id, async (client) => {
+          const ownAddresses = await client.query('SELECT * FROM customer_addresses')
+          expect(ownAddresses.rows.length).toBe(1)
+          expect(ownAddresses.rows[0].recipient_name).toBe('Khách A')
 
-        const ownAddresses = await client.query('SELECT * FROM customer_addresses')
-        expect(ownAddresses.rows.length).toBe(1)
-        expect(ownAddresses.rows[0].recipient_name).toBe('Khách A')
+          // Direct PostgREST inserts/updates/deletes are revoked (must go through customer-api)
+          await expectRejection(
+            client,
+            `INSERT INTO customer_addresses (
+               user_id, label, recipient_name, phone, address_line
+             ) VALUES (
+               '${FIXTURE_USERS.customerB.id}', 'Nhà lén B', 'Lén', '0922000002', '456 Đường B'
+             )`,
+            /permission denied/i
+          )
+        })
 
-        // Customer A cannot insert address pointing to Customer B's user_id
-        await expectRejection(
-          client,
-          `INSERT INTO customer_addresses (
-             user_id, label, recipient_name, phone, address_line
-           ) VALUES (
-             '${FIXTURE_USERS.customerB.id}', 'Nhà lén B', 'Lén', '0922000002', '456 Đường B'
-           )`,
-          /new row violates row-level security policy/
-        )
-      })
+        // Customer B cannot see or modify Customer A's address
+        await runAs('authenticated', FIXTURE_USERS.customerB.id, async (client) => {
+          const readA = await client.query(
+            'SELECT * FROM customer_addresses WHERE id = $1',
+            [addressAId]
+          )
+          expect(readA.rows.length).toBe(0)
 
-      // Customer B cannot see or modify Customer A's address
-      await runAs('authenticated', FIXTURE_USERS.customerB.id, async (client) => {
-        const readA = await client.query(
-          'SELECT * FROM customer_addresses WHERE id = $1',
-          [addressAId]
-        )
-        expect(readA.rows.length).toBe(0)
+          await expectRejection(
+            client,
+            `UPDATE customer_addresses SET recipient_name = 'Hacked' WHERE id = '${addressAId}'`,
+            /permission denied/i
+          )
 
-        const updateA = await client.query(
-          "UPDATE customer_addresses SET recipient_name = 'Hacked' WHERE id = $1",
-          [addressAId]
-        )
-        expect(updateA.rowCount).toBe(0)
-
-        const deleteA = await client.query(
-          'DELETE FROM customer_addresses WHERE id = $1',
-          [addressAId]
-        )
-        expect(deleteA.rowCount).toBe(0)
-      })
+          await expectRejection(
+            client,
+            `DELETE FROM customer_addresses WHERE id = '${addressAId}'`,
+            /permission denied/i
+          )
+        })
+      } finally {
+        await pool.query('DELETE FROM customer_addresses WHERE id = $1', [addressAId])
+      }
     })
 
     it('enforces partial unique index: customer cannot have two default addresses simultaneously', async () => {
-      await runAs('authenticated', FIXTURE_USERS.customerA.id, async (client) => {
-        // First default address
-        await client.query(`
-          INSERT INTO customer_addresses (
-            user_id, label, recipient_name, phone, address_line, is_default
-          ) VALUES (
-            '${FIXTURE_USERS.customerA.id}', 'Văn phòng 1', 'Khách A', '0911000001', '100 Đường 1', true
-          )
-        `)
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query(
+          `INSERT INTO customer_addresses (
+             user_id, label, recipient_name, phone, address_line, is_default
+           ) VALUES (
+             $1, 'Văn phòng 1', 'Khách A', '0911000001', '100 Đường 1', true
+           )`,
+          [FIXTURE_USERS.customerA.id]
+        )
 
-        // Second default address for the same user must be rejected
         await expectRejection(
           client,
           `INSERT INTO customer_addresses (
@@ -321,36 +342,54 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
            )`,
           /idx_customer_addresses_default_unique/
         )
-      })
+        await client.query('ROLLBACK')
+      } finally {
+        client.release()
+      }
     })
 
-    it('Customer A can favorite published items, but cannot favorite unpublished items or favorite for Customer B', async () => {
-      await runAs('authenticated', FIXTURE_USERS.customerA.id, async (client) => {
-        // Favorite published signature dish
-        await client.query(`
-          INSERT INTO customer_favorites (user_id, menu_item_id)
-          VALUES ('${FIXTURE_USERS.customerA.id}', '10000000-0000-0000-0000-000000000001')
-        `)
+    it('Customer A can read own favorites while direct PostgREST writes are revoked', async () => {
+      const itemRes = await pool.query(
+        'SELECT id FROM public.menu_items WHERE published = true ORDER BY id ASC LIMIT 1'
+      )
+      const publishedItemId: string = itemRes.rows[0].id
+      await pool.query(
+        'INSERT INTO customer_favorites (user_id, menu_item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [FIXTURE_USERS.customerA.id, publishedItemId]
+      )
 
-        const favs = await client.query('SELECT * FROM customer_favorites')
-        expect(favs.rows.length).toBe(1)
+      try {
+        await runAs('authenticated', FIXTURE_USERS.customerA.id, async (client) => {
+          const favs = await client.query('SELECT * FROM customer_favorites')
+          expect(favs.rows.length).toBeGreaterThanOrEqual(1)
 
-        // Attempt to favorite unpublished dish -> rejected by WITH CHECK policy
-        await expectRejection(
-          client,
-          `INSERT INTO customer_favorites (user_id, menu_item_id)
-           VALUES ('${FIXTURE_USERS.customerA.id}', '10000000-0000-0000-0000-000000000098')`,
-          /new row violates row-level security policy/
+          await expectRejection(
+            client,
+            `INSERT INTO customer_favorites (user_id, menu_item_id)
+             VALUES ('${FIXTURE_USERS.customerA.id}', '${publishedItemId}')`,
+            /permission denied/i
+          )
+
+          await expectRejection(
+            client,
+            `DELETE FROM customer_favorites WHERE user_id = '${FIXTURE_USERS.customerA.id}'`,
+            /permission denied/i
+          )
+        })
+
+        await runAs('authenticated', FIXTURE_USERS.customerB.id, async (client) => {
+          const favsB = await client.query(
+            'SELECT * FROM customer_favorites WHERE user_id = $1',
+            [FIXTURE_USERS.customerA.id]
+          )
+          expect(favsB.rows.length).toBe(0)
+        })
+      } finally {
+        await pool.query(
+          'DELETE FROM customer_favorites WHERE user_id = $1 AND menu_item_id = $2',
+          [FIXTURE_USERS.customerA.id, publishedItemId]
         )
-
-        // Attempt to favorite on behalf of Customer B -> rejected by WITH CHECK policy
-        await expectRejection(
-          client,
-          `INSERT INTO customer_favorites (user_id, menu_item_id)
-           VALUES ('${FIXTURE_USERS.customerB.id}', '10000000-0000-0000-0000-000000000001')`,
-          /new row violates row-level security policy/
-        )
-      })
+      }
     })
   })
 
@@ -498,6 +537,7 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
     it('deleting an auth user deletes profile and addresses, but preserves orders with customer_user_id = NULL', async () => {
       const adminClient = await pool.connect()
       try {
+        await adminClient.query('BEGIN')
         const doomedUserId = 'd0000000-0000-0000-0000-000000000001'
         const doomedOrderId = 'd0000000-0000-0000-0000-000000000002'
 
@@ -530,8 +570,11 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
           );
 
           INSERT INTO customer_favorites (user_id, menu_item_id)
-          VALUES ('${doomedUserId}', '10000000-0000-0000-0000-000000000001');
+          VALUES ('${doomedUserId}', (SELECT id FROM menu_items WHERE published ORDER BY id LIMIT 1));
         `)
+
+        const favoritesBefore = await adminClient.query('SELECT * FROM customer_favorites WHERE user_id = $1', [doomedUserId])
+        expect(favoritesBefore.rows).toHaveLength(1)
 
         // 3. Create order for doomed user
         await adminClient.query(`
@@ -582,6 +625,7 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
         expect(order.rows[0].customer_name).toBe('Doomed User')
         expect(order.rows[0].total_vnd).toBe('260000')
       } finally {
+        await adminClient.query('ROLLBACK')
         adminClient.release()
       }
     })
@@ -601,14 +645,13 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
       `)
 
       try {
-        // Anon SELECT should succeed
+        // Anon cannot list storage.objects directly (public bucket serves known object URLs without directory listing)
         await runAs('anon', undefined, async (client) => {
           const res = await client.query(
             "SELECT name, bucket_id FROM storage.objects WHERE bucket_id = 'restaurant-media' AND name = $1",
             [testObjectId]
           )
-          expect(res.rows.length).toBe(1)
-          expect(res.rows[0].name).toBe(testObjectId)
+          expect(res.rows.length).toBe(0)
         })
 
         // Anon INSERT should fail
@@ -697,35 +740,15 @@ describe('Tiger 345 - RLS Policies & Access Control Integration Tests (V04 & V19
       })
     })
 
-    it('active admin can insert, update, and delete media in restaurant-media', async () => {
-      const adminObjectId = 'admin-authorized-upload.webp'
+    it('active admin cannot bypass admin-api via direct client storage.objects writes', async () => {
+      const adminObjectId = 'admin-direct-upload-blocked.webp'
       await runAs('authenticated', FIXTURE_USERS.admin.id, async (client) => {
-        // Insert
-        const insertRes = await client.query(`
-          INSERT INTO storage.objects (id, bucket_id, name, owner, metadata)
-          VALUES (gen_random_uuid(), 'restaurant-media', '${adminObjectId}', '${FIXTURE_USERS.admin.id}', '{"mimetype": "image/webp"}'::jsonb)
-          RETURNING name
-        `)
-        expect(insertRes.rows.length).toBe(1)
-        expect(insertRes.rows[0].name).toBe(adminObjectId)
-
-        // Update
-        const updateRes = await client.query(`
-          UPDATE storage.objects
-          SET metadata = '{"mimetype": "image/webp", "size": 2048}'::jsonb
-          WHERE bucket_id = 'restaurant-media' AND name = '${adminObjectId}'
-          RETURNING name
-        `)
-        expect(updateRes.rows.length).toBe(1)
-
-        // Delete
-        await client.query(`SELECT set_config('storage.allow_delete_query', 'true', true)`)
-        const deleteRes = await client.query(`
-          DELETE FROM storage.objects
-          WHERE bucket_id = 'restaurant-media' AND name = '${adminObjectId}'
-          RETURNING name
-        `)
-        expect(deleteRes.rows.length).toBe(1)
+        await expectRejection(
+          client,
+          `INSERT INTO storage.objects (id, bucket_id, name, owner, metadata)
+           VALUES (gen_random_uuid(), 'restaurant-media', '${adminObjectId}', '${FIXTURE_USERS.admin.id}', '{"mimetype": "image/webp"}'::jsonb)`,
+          /violates row-level security policy/i
+        )
       })
     })
   })

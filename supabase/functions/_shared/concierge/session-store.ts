@@ -1,3 +1,4 @@
+import { timingSafeEqualString } from '../crypto.ts'
 import {
   ConciergeV2SessionCreateInputSchema,
   ConciergeV2SessionMutationInputSchema,
@@ -131,7 +132,7 @@ async function hashCapability(capability: string): Promise<string> {
 }
 
 function isAuthorized(record: ConciergeV2SessionRecord, actor: ConciergeV2ActorBinding, capabilityHash: string): boolean {
-  return actorMatches(record.actor, actor) && record.capability_hash === capabilityHash
+  return actorMatches(record.actor, actor) && timingSafeEqualString(record.capability_hash, capabilityHash)
 }
 
 function isAtomicBackend(backend: ConciergeV2SessionBackend): backend is ConciergeV2AtomicSessionBackend {

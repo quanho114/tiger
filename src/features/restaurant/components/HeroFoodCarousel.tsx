@@ -6,11 +6,11 @@ import './HeroFoodCarousel.css';
 export function HeroFoodCarousel({ initialIndex = 0 }: { initialIndex?: number }) {
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [hidden, setHidden] = useState(() => document.hidden);
   const dragStart = useRef<{ x: number; y: number; pointerId: number } | null>(null);
-  const isPaused = hovered || focused || dragging || hidden;
+  const isPaused = hovered || focusWithin || dragging || hidden;
   const goToSlide = (index: number) => setActiveIndex((index + heroSlides.length) % heroSlides.length);
   const nextSlide = () => setActiveIndex(index => (index + 1) % heroSlides.length);
   const prevSlide = () => setActiveIndex(index => (index + heroSlides.length - 1) % heroSlides.length);
@@ -33,8 +33,8 @@ export function HeroFoodCarousel({ initialIndex = 0 }: { initialIndex?: number }
     <div className="hero-food-carousel" role="region" aria-roledescription="carousel" aria-label="Signature dishes"
       onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }}
       onPointerLeave={() => setHovered(false)}
-      onFocusCapture={() => setFocused(true)}
-      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
+      onFocusCapture={() => setFocusWithin(true)}
+      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false); }}
       onKeyDown={event => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); prevSlide(); }
         if (event.key === 'ArrowRight') { event.preventDefault(); nextSlide(); }

@@ -6,6 +6,7 @@ export function useAdminOrders({ type, status, search, page }: OrderFilters, ref
   const [orders, setOrders] = useState<AdminOrderSummary[]>([])
   const [total, setTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestSequence = useRef(0)
 
@@ -24,7 +25,10 @@ export function useAdminOrders({ type, status, search, page }: OrderFilters, ref
         setError(err instanceof Error ? err.message : 'Không thể tải danh sách đơn hàng')
       }
     } finally {
-      if (sequence === requestSequence.current) setIsLoading(false)
+      if (sequence === requestSequence.current) {
+        setHasLoaded(true)
+        setIsLoading(false)
+      }
     }
   }, [type, status, search, page])
 
@@ -35,5 +39,5 @@ export function useAdminOrders({ type, status, search, page }: OrderFilters, ref
     }
   }, [loadOrders, refreshKey])
 
-  return { orders, total, isLoading, error, loadOrders }
+  return { orders, total, isLoading, hasLoaded, error, loadOrders }
 }

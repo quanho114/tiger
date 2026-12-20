@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const desktopSpecs = /\/(?:desktop-display|admin-[^/]+|menu-intelligence-qa|visit-lifecycle)\.spec\.ts$/
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -15,9 +17,16 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testMatch: desktopSpecs,
+    },
+    {
+      name: 'Tablet Chrome',
+      use: { ...devices['Desktop Chrome'], hasTouch: true, viewport: { width: 1280, height: 800 } },
+      testIgnore: desktopSpecs,
     },
     {
       name: 'Mobile Chrome',
+      testIgnore: '**/desktop-display.spec.ts',
       use: { ...devices['Pixel 5'] },
     },
   ],

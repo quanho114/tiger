@@ -2,7 +2,7 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest'
 import pg from 'pg'
 import { existsSync } from 'node:fs'
 import { createServer, type ViteDevServer } from 'vite'
-import { chromium, type Browser } from 'playwright-core'
+import { chromium, type Browser, type Page } from 'playwright-core'
 import { expect as browserExpect } from '@playwright/test'
 import { handlePublicApi } from '../../supabase/functions/public-api/index.ts'
 import { createConciergeV2SessionStore } from '../../supabase/functions/_shared/concierge/session-store.ts'
@@ -12,7 +12,7 @@ import { PostgresConciergeV2SessionBackend } from '../../supabase/functions/_sha
 import { ensureConciergePostgresSessionTable } from '../fixtures/concierge-postgres.ts'
 import { seedFixtureUsers, FIXTURE_USERS } from '../fixtures/auth-users.ts'
 import { createConciergeHttpBridge } from '../fixtures/concierge-stream-http.ts'
-describe('desktop and mobile browser with actual DB handler', () => {
+describe('tablet and mobile browser with actual DB handler', () => {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' })
   const backend = new PostgresConciergeV2SessionBackend(pool)
   const store = createConciergeV2SessionStore({ backend })
@@ -28,6 +28,17 @@ describe('desktop and mobile browser with actual DB handler', () => {
   let vite: ViteDevServer
   let browser: Browser
   let url: string
+  async function dismissWelcome(page: Page) {
+    const splash = page.locator('html[data-tet-startup] #tet-startup')
+    if (await splash.count()) {
+      await page.keyboard.press('Escape')
+      await browserExpect(splash).toHaveCount(0, { timeout: 10000 })
+    }
+  }
+  async function visitHome(page: Page) {
+    await page.goto(url)
+    await dismissWelcome(page)
+  }
   const orchestrator = new ConciergeLlmOrchestrator({ customAdapter: async (message, _history, context) => {
     const bounded = context.bounded!
     if (bounded.exchanges.length) {
@@ -56,7 +67,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
     browser = await chromium.launch({ executablePath: existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined, headless: true, args: ['--no-sandbox'] })
   }, 60000)
   it.each([1280, 390])('discards delayed replies on login, account switch and logout at %i px', async width => {
-    const context = await browser.newContext({ viewport: { width, height: 900 } })
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: true })
     const page = await context.newPage()
     let release: (() => void) | undefined
     let started = false
@@ -68,7 +79,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
       if (JSON.parse(incoming.postData()!).message) await new Promise<void>(resolve => { release = resolve; started = true })
       await route.fulfill({ status: response.status, contentType: response.headers.get('content-type') ?? 'application/json', body }).catch(() => {})
     })
-    await page.goto(url)
+    await visitHome(page)
     await page.getByRole('button', { name: 'Mở Tiger Concierge' }).click()
     const open = page.getByRole('button', { name: 'Nhắn với Tiger' })
     if (await open.count()) await open.click()
@@ -106,13 +117,13 @@ describe('desktop and mobile browser with actual DB handler', () => {
         tokens_used: { prompt_tokens: 10, completion_tokens: 12, total_tokens: 22 } }
     } })
     const bridge = await createConciergeHttpBridge({ pool, store, orchestrator: llm, onSession: id => ids.add(id) })
-    const context = await browser.newContext({ viewport: { width, height: 844 } })
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true })
     const page = await context.newPage()
     try {
       await page.route('**/functions/v1/public-api/concierge/**', route => route.continue({
         url: bridge.url + new URL(route.request().url()).pathname,
       }))
-      await page.goto(url)
+      await visitHome(page)
       await page.getByRole('button', { name: 'Mở Tiger Concierge' }).click()
       await browserExpect(page.getByRole('button', { name: 'Gửi tin nhắn' })).toBeVisible()
       await page.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }).fill('Xin chào')
@@ -131,7 +142,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
     } finally { release(); await context.close(); await bridge.close() }
   }, 30000)
   it.each([{ width: 1280, height: 900 }, { width: 390, height: 844 }])('retains same-page chat, builds/reviews/hands off and clears on reload at $width px', async viewport => {
-    const context = await browser.newContext({ viewport })
+    const context = await browser.newContext({ viewport, hasTouch: true })
     const item = (await pool.query('SELECT id, name, price_vnd FROM public.menu_items WHERE published AND available AND allow_delivery ORDER BY name LIMIT 1')).rows[0]
     await context.addInitScript(item => {
       if (!localStorage.getItem('tiger_cart_draft_v1')) localStorage.setItem('tiger_cart_draft_v1', JSON.stringify({ version: 1, updatedAt: Date.now(), context: { mode: 'delivery' },
@@ -150,7 +161,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
       rememberSessions(body)
       await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? 'application/json', 'access-control-allow-origin': '*' }, body })
     })
-    await page.goto(url)
+    await visitHome(page)
     const open = async () => {
       await page.getByRole('button', { name: 'Mở Tiger Concierge' }).click()
       const next = page.getByRole('button', { name: 'Nhắn với Tiger' })
@@ -185,7 +196,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
     const leaks = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage), location.href].some(value => value.includes('csc_') || value.includes('session_capability')))
     expect(leaks).toBe(false)
     const otherTab = await context.newPage()
-    await otherTab.goto(url)
+    await visitHome(otherTab)
     await otherTab.getByRole('button', { name: 'Mở Tiger Concierge' }).click()
     const otherOpen = otherTab.getByRole('button', { name: 'Nhắn với Tiger' })
     if (await otherOpen.count()) await otherOpen.click()
@@ -197,6 +208,7 @@ describe('desktop and mobile browser with actual DB handler', () => {
     await browserExpect(page.getByText('Phiên trò chuyện đã kết thúc. Bạn có thể bắt đầu lại.')).toBeVisible()
     expect(await page.getByText(`Gợi ý ${item.name}`, { exact: true }).count()).toBe(0)
     await page.reload()
+    await dismissWelcome(page)
     await open()
     await browserExpect(page.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' })).toBeVisible()
     expect(await page.getByRole('button', { name: /Giỏ nháp/ }).count()).toBe(0)

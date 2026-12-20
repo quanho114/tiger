@@ -13,8 +13,12 @@ import {
   ArrowUpRight,
   Sparkles,
   Flame,
+  CheckCircle2,
+  Package,
 } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
+import { getAdminReservations, type AdminReservationItem } from '@/features/reservations'
+import { getVietnamNow } from '@/shared/lib/validation'
 import { useAdmin } from '../layout/AdminContext'
 import { ReceiptModal } from '../components/ReceiptModal'
 import { AdminLoading } from '../components/AdminLoading'
@@ -26,15 +30,18 @@ import type {
 } from '../types'
 
 export const AdminDashboardPage: FC = () => {
-  const { refreshKey } = useAdmin()
+  const { refreshKey, triggerRefresh, lastRefreshedAt, isRefreshing } = useAdmin()
   const navigate = useNavigate()
 
   const [data, setData] = useState<AdminDashboardData | null>(null)
   const [tables, setTables] = useState<AdminTableItem[]>([])
   const [orders, setOrders] = useState<AdminOrderSummary[]>([])
   const [recentInvoices, setRecentInvoices] = useState<AdminInvoiceItem[]>([])
+  const [todayReservations, setTodayReservations] = useState<AdminReservationItem[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null)
+  const [orderActionError, setOrderActionError] = useState<string | null>(null)
 
   // Primary Scope Tab: all | dine_in | delivery | takeaway
   const [orderFilterTab, setOrderFilterTab] = useState<'all' | 'dine_in' | 'delivery' | 'takeaway'>('all')
@@ -45,33 +52,33 @@ export const AdminDashboardPage: FC = () => {
 
   // Shift & Date presentation
   const todayFormatted = useMemo(() => {
-    const now = new Date()
-    const days = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']
-    const dayName = days[now.getDay()]
-    const dateStr = now.toLocaleDateString('vi-VN', {
+    const dateStr = lastRefreshedAt.toLocaleDateString('vi-VN', {
+      weekday: 'long',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
+      timeZone: 'Asia/Ho_Chi_Minh',
     })
-    const hour = now.getHours()
+    const { hour } = getVietnamNow(lastRefreshedAt)
     const shift = hour >= 6 && hour < 14 ? 'Ca sáng' : hour >= 14 && hour < 22 ? 'Ca chiều/tối' : 'Ca đêm'
-    return `${dayName}, ${dateStr} · ${shift}`
-  }, [])
+    return `${dateStr} · ${shift}`
+  }, [lastRefreshedAt])
 
   useEffect(() => {
     let mounted = true
 
     async function loadDashboardData() {
       try {
-        setError(null)
-        const [dashRes, tablesRes, ordersRes, invoicesRes] = await Promise.all([
+        const [dashRes, tablesRes, ordersRes, invoicesRes, resvRes] = await Promise.all([
           adminApi.get<AdminDashboardData>('/dashboard'),
           adminApi.get<{ items: AdminTableItem[] }>('/tables'),
           adminApi.get<{ items: AdminOrderSummary[] }>('/orders?limit=100&actionable=true'),
           adminApi.get<{ items: AdminInvoiceItem[] }>('/invoices?limit=6'),
+          getAdminReservations({ date: getVietnamNow().isoDate, limit: 50 }).catch(() => ({ items: [] as AdminReservationItem[] })),
         ])
 
         if (mounted) {
+          setError(null)
           setData(dashRes.data)
           if (tablesRes?.data?.items) {
             setTables(tablesRes.data.items)
@@ -80,6 +87,9 @@ export const AdminDashboardPage: FC = () => {
             setOrders(ordersRes.data.items)
           }
           setRecentInvoices(invoicesRes.data.items)
+          setTodayReservations(
+            resvRes.items.filter((r) => r.status === 'confirmed' || r.status === 'pending')
+          )
         }
       } catch (err: unknown) {
         if (mounted) {
@@ -110,7 +120,7 @@ export const AdminDashboardPage: FC = () => {
 
   // Calculate wait duration in minutes
   const getWaitMinutes = (createdAt: string): number => {
-    const diff = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000)
+    const diff = Math.floor((lastRefreshedAt.getTime() - new Date(createdAt).getTime()) / 60000)
     return Math.max(1, diff)
   }
 
@@ -124,11 +134,36 @@ export const AdminDashboardPage: FC = () => {
     else navigate('/admin/invoices')
   }
 
+  const reservedAreaIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const r of todayReservations) {
+      if (r.seating_area_id) ids.add(r.seating_area_id)
+    }
+    return ids
+  }, [todayReservations])
+
+  const handleQuickConfirmOrder = async (order: AdminOrderSummary) => {
+    if (confirmingOrderId) return
+    setConfirmingOrderId(order.id)
+    setOrderActionError(null)
+    try {
+      await adminApi.post(`/orders/${order.id}/transition`, {
+        target_status: 'confirmed',
+        expected_version: order.version,
+      })
+      triggerRefresh()
+    } catch (err) {
+      setOrderActionError(err instanceof Error ? err.message : 'Chưa xác nhận được đơn. Vui lòng thử lại.')
+    } finally {
+      setConfirmingOrderId(null)
+    }
+  }
+
   if (isLoading && !data) {
     return <AdminLoading variant="block" label="Đang tải dữ liệu tổng quan..." />
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <div className="bg-white border border-[#e2e3e3] rounded-2xl p-8 text-center max-w-md mx-auto my-12 shadow-sm">
         <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3 font-bold">
@@ -138,7 +173,8 @@ export const AdminDashboardPage: FC = () => {
         <p className="text-xs text-[#787979] mt-1">{error}</p>
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={triggerRefresh}
+          disabled={isRefreshing}
           className="elera-btn-primary mt-4 h-8 px-4"
         >
           Thử lại
@@ -150,18 +186,25 @@ export const AdminDashboardPage: FC = () => {
   const pendingCount = data?.pending_orders_count ?? 0
   const preparingCount = data?.preparing_orders_count ?? 0
   const activeTablesCount = data?.open_visits_count ?? tables.filter((t) => t.current_visit_id).length
-  const totalTablesCount = tables.filter(t => t.active).length
+  const totalTablesCount = data?.active_tables_count ?? tables.filter(t => t.active).length
+  const freeTablesCount = Math.max(0, totalTablesCount - activeTablesCount)
   const bookingsCount = data?.confirmed_bookings_today_count ?? 0
 
   return (
     <div className="admin-dashboard space-y-6 max-w-7xl mx-auto pb-12">
       {/* 1. Operational Header (Elera Style) */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
+      <div className="admin-dashboard-heading">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#171a17] flex flex-wrap items-center gap-2.5">
             <span>Tổng quan vận hành</span>
-            <span className="text-[11px] font-semibold text-[#3e6300] bg-[#e4f7c6] px-2 py-0.5 rounded-full">
-              Bếp &amp; Quán
+            <span
+              className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                data?.settings.accepting_orders === false
+                  ? 'text-rose-700 bg-rose-50 border border-rose-200'
+                  : 'text-[#3e6300] bg-[#e4f7c6]'
+              }`}
+            >
+              {data?.settings.accepting_orders === false ? 'Đang tạm ngưng nhận đơn' : 'Bếp & Quán · Đang mở'}
             </span>
           </h1>
           <p className="text-xs text-[#787979] font-medium mt-1">
@@ -169,11 +212,14 @@ export const AdminDashboardPage: FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2.5">
-          <div className="elera-btn-secondary gap-1.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/admin/reports?range=today"
+            className="elera-btn-secondary gap-1.5 shadow-2xs"
+          >
             <CalendarDays className="w-3.5 h-3.5 text-[#787979]" />
-            <span>Hôm nay</span>
-          </div>
+            <span>Doanh thu hôm nay</span>
+          </Link>
           <Link
             to="/admin/orders"
             className="elera-btn-primary gap-1.5 shadow-xs"
@@ -183,6 +229,8 @@ export const AdminDashboardPage: FC = () => {
           </Link>
         </div>
       </div>
+
+      {error && <p role="status" className="admin-inline-warning">Chưa tải được dữ liệu mới. Trang đang hiển thị lần cập nhật trước.</p>}
 
       {/* 2. Unified Stats Strip (Elera .stats-strip 20px radius) */}
       <div className="elera-stats-strip">
@@ -254,11 +302,11 @@ export const AdminDashboardPage: FC = () => {
                 {activeTablesCount}<span className="text-sm font-normal text-[#8a8f89]">/{totalTablesCount}</span>
               </span>
               <span className="elera-stat-badge success">
-                {totalTablesCount ? Math.round((activeTablesCount / totalTablesCount) * 100) : 0}% công suất
+                {totalTablesCount ? Math.round(((totalTablesCount - freeTablesCount) / totalTablesCount) * 100) : 0}% công suất
               </span>
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px]">
-              <span className="text-[#8a8f89]">Còn {totalTablesCount - activeTablesCount} bàn trống</span>
+              <span className="text-[#8a8f89]">Còn {freeTablesCount} bàn trống</span>
               <Link
                 to="/admin/tables"
                 className="font-medium text-[#171a17] hover:text-[#7cd56e] inline-flex items-center gap-0.5"
@@ -319,6 +367,7 @@ export const AdminDashboardPage: FC = () => {
               <div className="elera-scope-tabs self-start sm:self-auto">
                 <button
                   type="button"
+                  aria-pressed={orderFilterTab === 'all'}
                   onClick={() => setOrderFilterTab('all')}
                   className={`elera-pill-scope ${orderFilterTab === 'all' ? 'selected' : ''}`}
                 >
@@ -326,6 +375,7 @@ export const AdminDashboardPage: FC = () => {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={orderFilterTab === 'dine_in'}
                   onClick={() => setOrderFilterTab('dine_in')}
                   className={`elera-pill-scope ${orderFilterTab === 'dine_in' ? 'selected' : ''}`}
                 >
@@ -333,6 +383,7 @@ export const AdminDashboardPage: FC = () => {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={orderFilterTab === 'delivery'}
                   onClick={() => setOrderFilterTab('delivery')}
                   className={`elera-pill-scope ${orderFilterTab === 'delivery' ? 'selected' : ''}`}
                 >
@@ -340,6 +391,7 @@ export const AdminDashboardPage: FC = () => {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={orderFilterTab === 'takeaway'}
                   onClick={() => setOrderFilterTab('takeaway')}
                   className={`elera-pill-scope ${orderFilterTab === 'takeaway' ? 'selected' : ''}`}
                 >
@@ -348,6 +400,7 @@ export const AdminDashboardPage: FC = () => {
               </div>
             </div>
 
+            {orderActionError && <p role="alert" className="admin-inline-warning m-4">{orderActionError}</p>}
             {ordersNeedingAction.length === 0 ? (
               <div className="py-12 text-center text-[#787979] bg-[#faf9f7]/50">
                 <div className="w-9 h-9 rounded-full bg-[#e4f7c6] text-[#3e6300] flex items-center justify-center mx-auto mb-2">
@@ -376,6 +429,7 @@ export const AdminDashboardPage: FC = () => {
                   <tbody className="divide-y divide-[#e2e3e3] text-[#5c5e63]">
                     {ordersNeedingAction.slice(0, 7).map((order) => {
                       const isPending = order.status === 'pending'
+                      const isConfirmed = order.status === 'confirmed'
                       const waitMins = getWaitMinutes(order.created_at)
 
                       return (
@@ -433,6 +487,11 @@ export const AdminDashboardPage: FC = () => {
                                   <Clock className="w-3 h-3" />
                                   <span>Chờ xác nhận</span>
                                 </>
+                              ) : isConfirmed ? (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3 text-[#1e60d5]" />
+                                  <span>Đã nhận · Chờ bếp</span>
+                                </>
                               ) : (
                                 <>
                                   <Flame className="w-3 h-3 text-orange-500" />
@@ -442,12 +501,24 @@ export const AdminDashboardPage: FC = () => {
                             </span>
                           </td>
                           <td data-label="Thao tác" className="py-3 px-4 text-right">
-                            <Link
-                              to={`/admin/orders?orderId=${order.id}`}
-                              className="elera-btn-accent h-7 px-3 text-xs shadow-xs"
-                            >
-                              <span>Xử lý</span>
-                            </Link>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  disabled={confirmingOrderId !== null}
+                                  onClick={() => void handleQuickConfirmOrder(order)}
+                                  className="elera-btn-accent h-7 px-2.5 text-xs shadow-xs"
+                                >
+                                  <span>{confirmingOrderId === order.id ? 'Đang nhận...' : 'Nhận đơn'}</span>
+                                </button>
+                              )}
+                              <Link
+                                to={`/admin/orders?orderId=${order.id}`}
+                                className={`${isPending ? 'elera-btn-secondary' : 'elera-btn-accent'} h-7 px-3 text-xs shadow-xs`}
+                              >
+                                <span>Xử lý</span>
+                              </Link>
+                            </div>
                           </td>
                         </tr>
                       )
@@ -506,16 +577,30 @@ export const AdminDashboardPage: FC = () => {
                 {tables.map((table) => {
                   const isServing = Boolean(table.current_visit_id)
                   const isInactive = !table.active
+                  const hasAreaReservation =
+                    !isInactive &&
+                    !isServing &&
+                    Boolean(table.seating_area_id && reservedAreaIds.has(table.seating_area_id))
 
                   return (
                     <div
                       key={table.id}
-                      onClick={() => navigate(`/admin/tables`)}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigate(`/admin/tables?tableId=${table.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          navigate(`/admin/tables?tableId=${table.id}`)
+                        }
+                      }}
                       className={`p-3 rounded-xl border transition cursor-pointer flex flex-col justify-between ${
                         isInactive
                           ? 'bg-[#edece9] border-[#e2e3e3] opacity-60'
                           : isServing
                           ? 'bg-[#e4f7c6]/40 border-[#7cd56e]/50 shadow-2xs hover:border-[#7cd56e]'
+                          : hasAreaReservation
+                          ? 'bg-purple-50/50 border-purple-200 shadow-2xs hover:border-purple-400'
                           : 'bg-white border-[#e2e3e3] hover:border-[#7cd56e] shadow-2xs'
                       }`}
                     >
@@ -528,7 +613,9 @@ export const AdminDashboardPage: FC = () => {
                             isInactive
                               ? 'bg-slate-400'
                               : isServing
-                              ? 'bg-[#7cd56e] animate-pulse'
+                              ? 'bg-[#2b2e2c] animate-pulse'
+                              : hasAreaReservation
+                              ? 'bg-purple-500'
                               : 'bg-[#7cd56e]'
                           }`}
                         />
@@ -542,6 +629,8 @@ export const AdminDashboardPage: FC = () => {
                             ? `${table.unpaid_orders_count || 1} đơn đang phục vụ`
                             : isInactive
                             ? 'Tạm ngưng'
+                            : hasAreaReservation
+                            ? 'Khu vực có lịch đặt hôm nay'
                             : 'Sẵn sàng đón khách'}
                         </p>
                       </div>
@@ -577,7 +666,7 @@ export const AdminDashboardPage: FC = () => {
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => navigate('/admin/orders?action=new&type=dine_in')}
+                onClick={() => navigate('/admin/orders?action=new&createType=dine_in')}
                 className="admin-quick-action elera-btn-secondary w-full justify-between h-10 px-3.5 rounded-xl border border-[#e2e3e3] bg-white text-xs font-semibold"
               >
                 <div className="flex items-center gap-2.5">
@@ -591,7 +680,7 @@ export const AdminDashboardPage: FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/admin/orders?action=new&type=delivery')}
+                onClick={() => navigate('/admin/orders?action=new&createType=delivery')}
                 className="admin-quick-action elera-btn-secondary w-full justify-between h-10 px-3.5 rounded-xl border border-[#e2e3e3] bg-white text-xs font-semibold"
               >
                 <div className="flex items-center gap-2.5">
@@ -599,6 +688,20 @@ export const AdminDashboardPage: FC = () => {
                     <ShoppingBag className="w-3.5 h-3.5" />
                   </div>
                   <span>Tạo đơn giao hàng</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#787979]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/admin/orders?action=new&createType=takeaway')}
+                className="admin-quick-action elera-btn-secondary w-full justify-between h-10 px-3.5 rounded-xl border border-[#e2e3e3] bg-white text-xs font-semibold"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="elera-icon-btn w-6 h-6 rounded-lg text-[#171a17]">
+                    <Package className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Tạo đơn mang đi</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-[#787979]" />
               </button>
@@ -619,7 +722,7 @@ export const AdminDashboardPage: FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/admin/menu')}
+                onClick={() => navigate('/admin/menu?action=create')}
                 className="admin-quick-action elera-btn-secondary w-full justify-between h-10 px-3.5 rounded-xl border border-[#e2e3e3] bg-white text-xs font-semibold"
               >
                 <div className="flex items-center gap-2.5">
@@ -633,7 +736,7 @@ export const AdminDashboardPage: FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/admin/tables')}
+                onClick={() => navigate('/admin/tables?action=create')}
                 className="admin-quick-action elera-btn-secondary w-full justify-between h-10 px-3.5 rounded-xl border border-[#e2e3e3] bg-white text-xs font-semibold"
               >
                 <div className="flex items-center gap-2.5">

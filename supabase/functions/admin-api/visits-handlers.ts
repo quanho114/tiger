@@ -1,8 +1,12 @@
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import { jsonResponse, parseJsonBody, STRICT_UUID_PATTERN } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
 import { sha256 } from '../_shared/crypto.ts'
 import { handleDbError } from './db-errors.ts'
 import type { RouteContext } from './context.ts'
+
+const VISIT_SETTLE_RE = new RegExp(`^/visits/(${STRICT_UUID_PATTERN})/settle$`)
+const VISIT_CLOSE_RE = new RegExp(`^/visits/(${STRICT_UUID_PATTERN})/close$`)
+const VISIT_ID_RE = new RegExp(`^/visits/(${STRICT_UUID_PATTERN})$`)
 
 export async function handleVisitsRoutes({
   req,
@@ -15,7 +19,7 @@ export async function handleVisitsRoutes({
   // VISITS ENDPOINTS
   // --------------------------------------------------------------------------
 
-  const visitsSettleMatch = path.match(/^\/visits\/([0-9a-fA-F-]+)\/settle$/)
+  const visitsSettleMatch = path.match(VISIT_SETTLE_RE)
   if (visitsSettleMatch && req.method === 'POST') {
     const visitId = visitsSettleMatch[1]
     const body = await parseJsonBody<{
@@ -70,7 +74,7 @@ export async function handleVisitsRoutes({
     }
   }
 
-  const visitsCloseMatch = path.match(/^\/visits\/([0-9a-fA-F-]+)\/close$/)
+  const visitsCloseMatch = path.match(VISIT_CLOSE_RE)
   if (visitsCloseMatch && req.method === 'POST') {
     const visitId = visitsCloseMatch[1]
     const body = await parseJsonBody<{ expected_version: number }>(req)
@@ -91,7 +95,7 @@ export async function handleVisitsRoutes({
     }
   }
 
-  const visitsIdMatch = path.match(/^\/visits\/([0-9a-fA-F-]+)$/)
+  const visitsIdMatch = path.match(VISIT_ID_RE)
   if (visitsIdMatch && req.method === 'GET') {
     const visitId = visitsIdMatch[1]
 

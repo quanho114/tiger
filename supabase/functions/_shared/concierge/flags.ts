@@ -17,6 +17,7 @@
 
 import type pg from 'pg'
 import { AppError } from '../errors.ts'
+import { readEnv } from '../environment.ts'
 
 export interface ConciergeFeatureFlags {
   concierge_disabled: boolean
@@ -37,10 +38,10 @@ export function setConciergeFeatureFlagsForTesting(flags: Partial<ConciergeFeatu
 
 export async function getConciergeFeatureFlags(pool?: pg.Pool, requireAvailable = false): Promise<ConciergeFeatureFlags> {
   const defaults: ConciergeFeatureFlags = {
-    concierge_disabled: process.env.CONCIERGE_DISABLED === 'true',
-    ordering_disabled: process.env.CONCIERGE_ORDERING_DISABLED === 'true',
-    reservation_disabled: process.env.CONCIERGE_RESERVATION_DISABLED === 'true',
-    recommendation_disabled: process.env.CONCIERGE_RECOMMENDATION_DISABLED === 'true',
+    concierge_disabled: readEnv('CONCIERGE_DISABLED') === 'true',
+    ordering_disabled: readEnv('CONCIERGE_ORDERING_DISABLED') === 'true',
+    reservation_disabled: readEnv('CONCIERGE_RESERVATION_DISABLED') === 'true',
+    recommendation_disabled: readEnv('CONCIERGE_RECOMMENDATION_DISABLED') === 'true',
   }
 
   // Apply environment or in-memory test overrides first

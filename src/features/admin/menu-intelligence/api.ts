@@ -17,10 +17,18 @@ export async function fetchCoverage(): Promise<CoverageReport> {
 }
 
 export async function fetchMenuItems(): Promise<AdminMenuItem[]> {
-  const response = await adminApi.get<{ items: AdminMenuItem[] } | AdminMenuItem[]>('/menu-items')
-  const raw = response.data
-  if (Array.isArray(raw)) return raw
-  return raw.items ?? []
+  const items: AdminMenuItem[] = []
+  let total = Infinity
+  while (items.length < total) {
+    const { data } = await adminApi.get<{ items: AdminMenuItem[]; total: number } | AdminMenuItem[]>(
+      `/menu-items?published=true&limit=200&offset=${items.length}`
+    )
+    if (Array.isArray(data)) return data
+    if (!data.items.length) break
+    items.push(...data.items)
+    total = data.total
+  }
+  return items
 }
 
 export async function fetchProfile(itemId: string): Promise<ProfileDetail> {

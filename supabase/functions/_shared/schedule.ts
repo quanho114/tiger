@@ -23,6 +23,7 @@
 
 import type pg from 'pg'
 import { AppError } from './errors.ts'
+import { isProductionRuntime } from './environment.ts'
 
 export interface ServiceTimeContext {
   now: Date
@@ -37,6 +38,9 @@ export interface ServiceTimeOptions {
 }
 
 export function isTrustedTestEnvironment(): boolean {
+  if (isProductionRuntime()) {
+    return false
+  }
   if (typeof process !== 'undefined' && process.env) {
     if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
       return true

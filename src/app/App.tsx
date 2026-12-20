@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { MobileBottomNav } from '@/app/layout/MobileBottomNav';
 import { Header } from '@/app/layout/Header';
+import { CustomerDisplay } from '@/app/layout/CustomerDisplay';
 import { Footer } from '@/app/layout/Footer';
 import { CartDrawer } from '@/features/ordering/checkout/CartDrawer';
 import { StickyCartBar } from '@/features/cart/components/StickyCartBar';
@@ -195,9 +196,11 @@ const AppRoutes: FC = () => {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppProviders>
-        <AppRoutes />
-      </AppProviders>
+      <CustomerDisplay>
+        <AppProviders>
+          <AppRoutes />
+        </AppProviders>
+      </CustomerDisplay>
     </BrowserRouter>
   );
 }

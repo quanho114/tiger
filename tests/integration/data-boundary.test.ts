@@ -22,6 +22,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { seedFixtureUsers, FIXTURE_USERS, ANON_KEY } from '../fixtures/auth-users.js'
+import { handlePublicApi } from '../../supabase/functions/public-api/index.js'
 
 const { Pool } = pg
 
@@ -286,6 +287,75 @@ describe('F02: Data Boundary & Sensitive Columns Security', () => {
       expect(data[0].to_status).toBe('confirmed')
       expect(data[0].actor_admin_id).toBeUndefined()
       expect(data[0].reason).toBeUndefined()
+    })
+  })
+
+  describe('PostgREST RPC, LLM Secret Table & Menu review_note Boundaries', () => {
+    it('blocks direct PostgREST execution of internal SECURITY DEFINER RPCs', async () => {
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/settle_table_visit_payment`, {
+        method: 'POST',
+        headers: {
+          apikey: ANON_KEY,
+          Authorization: `Bearer ${customerToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          p_visit_id: '00000000-0000-0000-0000-000000000001',
+          p_expected_visit_version: 1,
+          p_expected_orders: [],
+          p_method: 'cash',
+          p_actor_admin_id: FIXTURE_USERS.admin.id,
+        }),
+      })
+
+      expect([401, 403, 404]).toContain(res.status)
+    })
+
+    it('blocks direct PostgREST reads of concierge_llm_config api_key', async () => {
+      const res = await fetch(`${supabaseUrl}/rest/v1/concierge_llm_config?select=id,api_key`, {
+        headers: {
+          apikey: ANON_KEY,
+          Authorization: `Bearer ${customerToken}`,
+        },
+      })
+
+      expect([401, 403]).toContain(res.status)
+    })
+
+    it('blocks direct PostgREST reads of menu_items.review_note and strips it from GET /public-api/menu', async () => {
+      const anonRes = await fetch(`${supabaseUrl}/rest/v1/menu_items?select=id,name,review_note&limit=5`, {
+        headers: {
+          apikey: ANON_KEY,
+        },
+      })
+      expect([401, 403]).toContain(anonRes.status)
+      const anonErrBody = await anonRes.json()
+      expect(anonErrBody.code).toBe('42501')
+
+      const custRes = await fetch(`${supabaseUrl}/rest/v1/menu_items?select=id,name,review_note&limit=5`, {
+        headers: {
+          apikey: ANON_KEY,
+          Authorization: `Bearer ${customerToken}`,
+        },
+      })
+      expect(custRes.status).toBe(403)
+      const errBody = await custRes.json()
+      expect(errBody.code).toBe('42501')
+
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ANON_KEY
+      const supabaseAdmin = createClient(supabaseUrl, serviceKey, {
+        auth: { persistSession: false },
+      })
+      const menuRes = await handlePublicApi(
+        new Request('http://localhost/functions/v1/public-api/menu', { method: 'GET' }),
+        { pool, supabaseAdmin }
+      )
+      expect(menuRes.status).toBe(200)
+      const menuPayload = await menuRes.json()
+      expect(menuPayload.data.items.length).toBeGreaterThan(0)
+      for (const item of menuPayload.data.items) {
+        expect(item.review_note).toBeUndefined()
+      }
     })
   })
 })

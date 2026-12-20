@@ -42,17 +42,17 @@ describe('LoginPage Component', () => {
     vi.clearAllMocks()
   })
 
-  it('renders login heading and Google OAuth without a guest continuation button', () => {
+  it('renders Google OAuth without a redundant guest continuation button', () => {
     renderLoginPage()
 
     expect(
       screen.getByRole('heading', { name: /Tài khoản của bạn/i })
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Đăng nhập với Google/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Tiếp tục với tư cách Khách/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Tiếp tục với tư cách khách/i })).not.toBeInTheDocument()
   })
 
-  it('offers only Google login', () => {
+  it('offers Google login without a password form', () => {
     renderLoginPage()
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
@@ -74,6 +74,7 @@ describe('LoginPage Component', () => {
         provider: 'google',
         options: expect.objectContaining({
           redirectTo: expect.stringContaining('/auth/callback'),
+          queryParams: { prompt: 'select_account' },
         }),
       })
     })
@@ -82,7 +83,7 @@ describe('LoginPage Component', () => {
   it('reports unavailable Google login without suggesting SMS', async () => {
     vi.mocked(supabase.auth.signInWithOAuth).mockResolvedValue({
       data: { provider: 'google', url: null },
-      error: { message: 'Provider not enabled', name: 'AuthApiError', status: 400 } as never,
+      error: { message: 'provider not enabled', name: 'AuthApiError', status: 400 } as never,
     })
     renderLoginPage()
     fireEvent.click(screen.getByRole('button', { name: /Đăng nhập với Google/i }))

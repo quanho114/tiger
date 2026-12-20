@@ -55,6 +55,10 @@ docs/                       Current developer and operational documentation
 plans/                      Implementation plans and historical reports
 ```
 
+The public entry at `/` renders the homepage directly. Seasonal homepage
+banners belong to `features/restaurant/HomePage.tsx`. The public shell redirects
+retired addresses such as `/welcome` to `/`.
+
 Develop and test Concierge directly in the main Tiger website. Keep assistant
 business logic in `features/concierge` and configuration in the admin settings.
 See `concierge-streaming.md` for the verified SSE transport, recovery, and UI

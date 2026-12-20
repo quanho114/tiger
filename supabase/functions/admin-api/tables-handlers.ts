@@ -1,8 +1,13 @@
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import { jsonResponse, parseJsonBody, STRICT_UUID_PATTERN } from '../_shared/request.ts'
+import { readEnv } from '../_shared/environment.ts'
 import { AppError } from '../_shared/errors.ts'
 import { sha256, generateSecureToken } from '../_shared/crypto.ts'
 import { handleDbError } from './db-errors.ts'
 import type { RouteContext } from './context.ts'
+
+const TABLE_QR_RE = new RegExp(`^/tables/(${STRICT_UUID_PATTERN})/qr(?:/rotate)?$`)
+const TABLE_VISITS_RE = new RegExp(`^/tables/(${STRICT_UUID_PATTERN})/visits$`)
+const TABLE_ID_RE = new RegExp(`^/tables/(${STRICT_UUID_PATTERN})$`)
 
 export async function handleTablesRoutes({
   req,
@@ -37,15 +42,15 @@ export async function handleTablesRoutes({
          v.version as current_visit_version,
          COALESCE((
            SELECT count(*) FROM public.orders o
-           WHERE o.table_visit_id = v.id AND o.status NOT IN ('completed', 'cancelled')
+           WHERE o.table_visit_id = v.id AND o.status NOT IN ('completed', 'cancelled', 'rejected')
          ), 0)::int as active_orders_count,
          COALESCE((
            SELECT count(*) FROM public.orders o
-           WHERE o.table_visit_id = v.id AND o.payment_status = 'unpaid' AND o.status != 'cancelled'
+           WHERE o.table_visit_id = v.id AND o.payment_status = 'unpaid' AND o.status NOT IN ('cancelled', 'rejected')
          ), 0)::int as unpaid_orders_count,
          COALESCE((
            SELECT sum(o.total_vnd) FROM public.orders o
-           WHERE o.table_visit_id = v.id AND o.payment_status = 'unpaid' AND o.status != 'cancelled'
+           WHERE o.table_visit_id = v.id AND o.payment_status = 'unpaid' AND o.status NOT IN ('cancelled', 'rejected')
          ), 0)::numeric as unpaid_total_vnd
        FROM public.dining_tables t
        LEFT JOIN public.seating_areas sa ON t.seating_area_id = sa.id
@@ -163,7 +168,7 @@ export async function handleTablesRoutes({
 
       await client.query('COMMIT')
 
-      const siteUrl = process.env.PUBLIC_SITE_URL || 'http://localhost:5173'
+      const siteUrl = readEnv('PUBLIC_SITE_URL') || 'http://localhost:5173'
       return jsonResponse(
         {
           table: newTable,
@@ -185,7 +190,7 @@ export async function handleTablesRoutes({
   }
 
   // Dynamic routing for /tables/:id sub-paths
-  const tablesQrMatch = path.match(/^\/tables\/([0-9a-fA-F-]+)\/qr(?:\/rotate)?$/)
+  const tablesQrMatch = path.match(TABLE_QR_RE)
   if (tablesQrMatch && req.method === 'POST') {
     const tableId = tablesQrMatch[1]
     const body = await parseJsonBody<{ expected_version?: number }>(req)
@@ -201,7 +206,7 @@ export async function handleTablesRoutes({
         body.expected_version ?? null,
       ])
       const result = res.rows[0].result
-      const siteUrl = process.env.PUBLIC_SITE_URL || 'http://localhost:5173'
+      const siteUrl = readEnv('PUBLIC_SITE_URL') || 'http://localhost:5173'
 
       return jsonResponse(
         {
@@ -222,7 +227,7 @@ export async function handleTablesRoutes({
     }
   }
 
-  const tablesVisitsMatch = path.match(/^\/tables\/([0-9a-fA-F-]+)\/visits$/)
+  const tablesVisitsMatch = path.match(TABLE_VISITS_RE)
   if (tablesVisitsMatch && req.method === 'POST') {
     const tableId = tablesVisitsMatch[1]
     const body = await parseJsonBody<{ expected_table_version?: number }>(req)
@@ -240,7 +245,7 @@ export async function handleTablesRoutes({
     }
   }
 
-  const tablesIdMatch = path.match(/^\/tables\/([0-9a-fA-F-]+)$/)
+  const tablesIdMatch = path.match(TABLE_ID_RE)
   if (tablesIdMatch && req.method === 'PATCH') {
     const tableId = tablesIdMatch[1]
     const body = await parseJsonBody<{

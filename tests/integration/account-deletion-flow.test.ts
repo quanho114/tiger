@@ -68,9 +68,9 @@ describe('F05: Account Deletion, Tombstones & Retry Worker Integration Tests', (
     const adminUserId = adminCreated.user.id
 
     await pool.query(
-      `INSERT INTO public.admin_profiles (user_id, display_name, active)
-       VALUES ($1, 'Bếp Trưởng Admin', true)
-       ON CONFLICT (user_id) DO UPDATE SET active = true`,
+      `INSERT INTO public.admin_profiles (user_id, display_name, active, role)
+       VALUES ($1, 'Bếp Trưởng Admin', true, 'owner')
+       ON CONFLICT (user_id) DO UPDATE SET active = true, role = 'owner'`,
       [adminUserId]
     )
     await pool.query(

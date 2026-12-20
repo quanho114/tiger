@@ -8,6 +8,7 @@ import { Buffer } from 'node:buffer'
 import { createSignedToken, verifySignedToken, sha256 } from './crypto.ts'
 import { AppError } from './errors.ts'
 import { signingSecret } from './environment.ts'
+import { STRICT_UUID_REGEX } from './request.ts'
 
 export const QUOTE_TTL_SECONDS = 300 // 5 minutes
 
@@ -99,7 +100,7 @@ export function normalizeLineItems(rawItems: RawLineItem[]): NormalizedLineItem[
     }
 
     const menuItemId = typeof raw.menu_item_id === 'string' ? raw.menu_item_id.trim() : ''
-    if (!menuItemId || !/^[0-9a-fA-F-]{36}$/.test(menuItemId)) {
+    if (!menuItemId || !STRICT_UUID_REGEX.test(menuItemId)) {
       throw AppError.validation(`Mã món ăn (menu_item_id) tại dòng ${idx + 1} không hợp lệ`)
     }
 

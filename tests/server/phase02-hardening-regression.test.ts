@@ -75,12 +75,13 @@ describe('Phase 02 — CORS allowlist is strict in production', () => {
   const originHeader = (origin: string) =>
     (getCorsHeaders(new Request('https://api.test/', { headers: { origin } })) as Record<string, string>)['Access-Control-Allow-Origin']
 
-  it('production echoes only explicit allowlist origins', () => {
+  it('production echoes only explicit allowlist origins and omits ACAO for disallowed origins', () => {
     process.env.NODE_ENV = 'production'
     delete process.env.ENVIRONMENT
     expect(originHeader('https://tiger345.vn')).toBe('https://tiger345.vn')
-    expect(originHeader('https://evil.vercel.app')).toBe('http://localhost:5173')
-    expect(originHeader('http://localhost:9999')).toBe('http://localhost:5173')
+    expect(originHeader('https://evil.vercel.app')).toBeUndefined()
+    expect(originHeader('http://localhost:5173')).toBeUndefined()
+    expect(originHeader('http://localhost:9999')).toBeUndefined()
   })
 
   it('non-production keeps local/preview conveniences', () => {

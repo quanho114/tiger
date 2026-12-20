@@ -12,6 +12,20 @@ function getBaseUrl(): string {
   return supabaseUrl
 }
 
+/**
+ * Resolve API paths against the configured Supabase origin. Absolute URLs are
+ * accepted only when they point to that same origin so a caller can never
+ * accidentally exfiltrate the current bearer token to a third-party host.
+ */
+function resolveApiUrl(endpoint: string): string {
+  const base = new URL(getBaseUrl())
+  const resolved = new URL(endpoint, base)
+  if (resolved.origin !== base.origin) {
+    throw new Error('Invalid API endpoint origin')
+  }
+  return resolved.href
+}
+
 function generateRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
@@ -74,9 +88,8 @@ export async function apiClient<T>(
   if (options.signal?.aborted) controller.abort()
   else options.signal?.addEventListener('abort', abort, { once: true })
 
-  const url = endpoint.startsWith('http') ? endpoint : `${getBaseUrl()}${endpoint}`
-
   try {
+    const url = resolveApiUrl(endpoint)
     const response = await fetch(url, {
       method,
       headers,
@@ -96,6 +109,8 @@ export async function apiClient<T>(
     }
 
     if (!response.ok) {
+      const retryAfter = Number(response.headers.get('Retry-After'))
+      const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined
       if (parsedJson && typeof parsedJson === 'object' && 'error' in parsedJson) {
         const errObj = (parsedJson as { error: { code?: string; message?: string; field_errors?: Record<string, string[]> } }).error
         throw new ApiError(
@@ -103,7 +118,8 @@ export async function apiClient<T>(
           errObj?.message || response.statusText || 'Yêu cầu không thành công',
           response.status,
           responseRequestId,
-          errObj?.field_errors
+          errObj?.field_errors,
+          retryAfterSeconds
         )
       }
 
@@ -111,7 +127,9 @@ export async function apiClient<T>(
         'HTTP_ERROR',
         `Lỗi hệ thống (${response.status})`,
         response.status,
-        responseRequestId
+        responseRequestId,
+        undefined,
+        retryAfterSeconds
       )
     }
 

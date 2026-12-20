@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { timingSafeEqualString } from '../crypto.ts'
 import {
   ConciergeV2SessionRecordSchema,
   type ConciergeV2ActorBinding,
@@ -34,7 +35,7 @@ function expired(record: ConciergeV2SessionRecord, now: Date): boolean {
 }
 
 function owned(record: ConciergeV2SessionRecord, actor: ConciergeV2ActorBinding, capabilityHash: string): boolean {
-  return record.actor.authenticated_user_id === actor.authenticated_user_id && record.capability_hash === capabilityHash
+  return record.actor.authenticated_user_id === actor.authenticated_user_id && timingSafeEqualString(record.capability_hash, capabilityHash)
 }
 
 export class PostgresConciergeV2SessionBackend implements ConciergeV2AtomicSessionBackend {

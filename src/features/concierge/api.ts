@@ -30,35 +30,38 @@ export async function prepareConciergeClaim(session: { session_id: string; sessi
     protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), session,
   })
   if (!/^cct_[a-f0-9]{64}$/.test(response.data.ticket)) throw new Error('Phiên chuyển tiếp không hợp lệ.')
-  localStorage.setItem(CLAIM_TICKET_KEY, JSON.stringify({ ticket: response.data.ticket, expires_at: Date.now() + 5 * 60_000 }))
+  sessionStorage.setItem(CLAIM_TICKET_KEY, JSON.stringify({ ticket: response.data.ticket, expires_at: Date.now() + 5 * 60_000 }))
 }
 
 export function hasPendingConciergeClaim(): boolean {
   try {
-    const raw = localStorage.getItem(CLAIM_TICKET_KEY)
+    const raw = sessionStorage.getItem(CLAIM_TICKET_KEY)
     if (!raw) return false
     const stored: unknown = JSON.parse(raw)
     if (stored && typeof stored === 'object' &&
         'ticket' in stored && typeof stored.ticket === 'string' && /^cct_[a-f0-9]{64}$/.test(stored.ticket) &&
         'expires_at' in stored && typeof stored.expires_at === 'number' && stored.expires_at > Date.now()) return true
   } catch { return false }
-  localStorage.removeItem(CLAIM_TICKET_KEY)
+  sessionStorage.removeItem(CLAIM_TICKET_KEY)
   return false
 }
 
 export async function claimConciergeSession() {
   if (!hasPendingConciergeClaim()) return null
-  const stored = JSON.parse(localStorage.getItem(CLAIM_TICKET_KEY)!) as { ticket: string }
+  const stored = JSON.parse(sessionStorage.getItem(CLAIM_TICKET_KEY)!) as { ticket: string }
   const response = await publicApi.post<unknown>('/concierge/claim', {
     protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), ticket: stored.ticket,
   })
   const claimed = ConciergeV2ClaimResultSchema.parse(response.data)
-  localStorage.removeItem(CLAIM_TICKET_KEY)
+  sessionStorage.removeItem(CLAIM_TICKET_KEY)
   return claimed
 }
 
 export function clearPendingConciergeClaim(): void {
-  try { localStorage.removeItem(CLAIM_TICKET_KEY) } catch { /* Storage may be disabled. */ }
+  try {
+    sessionStorage.removeItem(CLAIM_TICKET_KEY)
+    localStorage.removeItem(CLAIM_TICKET_KEY)
+  } catch { /* Storage may be disabled. */ }
 }
 
 export async function sendConciergeTurn(

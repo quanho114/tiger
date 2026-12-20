@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { getClientIp, jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import { getClientIp, jsonResponse, parseJsonBody, STRICT_UUID_REGEX } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
 import { assertRateLimit } from '../_shared/rate-limit.ts'
 import { sha256 } from '../_shared/crypto.ts'
@@ -47,8 +47,8 @@ export async function handleReservationsRoutes({
     const note = typeof body.note === 'string' ? body.note.trim() : ''
 
     const fieldErrors: Record<string, string[]> = {}
-    if (customerName.length < 2) {
-      fieldErrors.customer_name = ['Tên khách hàng phải có ít nhất 2 ký tự']
+    if (customerName.length < 2 || customerName.length > 100) {
+      fieldErrors.customer_name = ['Tên khách hàng phải có từ 2 đến 100 ký tự']
     }
     if (!/^(0|\+84)[1-9][0-9]{8}$/.test(customerPhone.replace(/\s+/g, ''))) {
       fieldErrors.customer_phone = ['Số điện thoại không hợp lệ (10 số di động Việt Nam)']
@@ -59,8 +59,11 @@ export async function handleReservationsRoutes({
     if (!Number.isInteger(guestCount) || guestCount < 1 || guestCount > 30) {
       fieldErrors.guest_count = ['Số lượng khách phải từ 1 đến 30 người']
     }
-    if (seatingAreaId && !/^[0-9a-fA-F-]{36}$/.test(seatingAreaId)) {
+    if (seatingAreaId && !STRICT_UUID_REGEX.test(seatingAreaId)) {
       fieldErrors.seating_area_id = ['Mã khu vực ngồi không hợp lệ']
+    }
+    if (note.length > 500) {
+      fieldErrors.note = ['Ghi chú không được vượt quá 500 ký tự']
     }
 
     if (Object.keys(fieldErrors).length > 0) {

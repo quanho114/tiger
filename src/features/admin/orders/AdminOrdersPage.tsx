@@ -9,6 +9,9 @@ import {
   XCircle,
   Eye,
   RefreshCw,
+  Plus,
+  Search,
+  X,
 } from 'lucide-react'
 import { useAdminOrders } from './useAdminOrders'
 import { useAdmin } from '../layout/AdminContext'
@@ -21,15 +24,19 @@ export const AdminOrdersPage: FC = () => {
   const { refreshKey, triggerRefresh } = useAdmin()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const page = Math.max(0, Number(searchParams.get('page')) || 0)
+  const parsedPage = Number(searchParams.get('page'))
+  const page = Number.isSafeInteger(parsedPage) && parsedPage >= 0 ? parsedPage : 0
 
   // Selected order for modal
   const search = searchParams.get('q') || ''
   const selectedOrderId = searchParams.get('orderId')
   const typeFilter = (searchParams.get('type') as OrderType | 'all') || 'all'
   const statusFilter = (searchParams.get('status') as OrderStatus | 'all') || 'all'
+  const createTypeParam = searchParams.get('createType') || searchParams.get('type')
+  const initialCreateType: OrderType =
+    createTypeParam === 'delivery' || createTypeParam === 'takeaway' ? createTypeParam : 'dine_in'
 
-  const { orders, total, isLoading, error, loadOrders } = useAdminOrders(
+  const { orders, total, isLoading, hasLoaded, error, loadOrders } = useAdminOrders(
     { type: typeFilter, status: statusFilter, search, page },
     refreshKey,
   )
@@ -127,35 +134,36 @@ export const AdminOrdersPage: FC = () => {
     }
   }
 
-  if (isLoading && orders.length === 0) {
-    return <AdminLoading variant="block" label="Đang tải hàng đợi đơn hàng..." />
-  }
-
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-4 max-w-5xl mx-auto">
       {/* Page Title & Counter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#171a17]">
-            Hàng đợi Đơn hàng (Orders Queue)
+            Hàng đợi đơn hàng
           </h1>
-          <p className="text-xs text-[#787979] mt-1">
-            Quản lý tập trung mọi đơn tại bàn và đơn giao hàng theo thời gian thực
-          </p>
+          <p className="text-sm text-[#5c5e63] mt-1">{total} đơn theo bộ lọc</p>
         </div>
-        <div className="flex items-center space-x-2">
-          <span className="px-3 py-1.5 bg-white border border-[#e2e3e3] rounded-xl text-xs text-[#5c5e63] font-medium shadow-2xs">
-            Tổng số: <strong className="text-[#171a17] font-mono font-bold">{orders.length}</strong> đơn
-          </span>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              void loadOrders()
-              triggerRefresh()
+              const next = new URLSearchParams(searchParams)
+              next.set('action', 'new')
+              setSearchParams(next)
             }}
+            className="elera-btn-primary gap-1.5 shadow-xs flex-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tạo đơn mới</span>
+          </button>
+          <button
+            type="button"
+            onClick={triggerRefresh}
             disabled={isLoading}
             className="elera-icon-btn shadow-2xs"
             title="Làm mới danh sách"
+            aria-label="Làm mới danh sách"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-[#7cd56e]' : ''}`} />
           </button>
@@ -164,10 +172,33 @@ export const AdminOrdersPage: FC = () => {
 
       {/* Filter Toolbar (Elera Style) */}
       <div className="bg-white border border-[#e2e3e3] rounded-2xl p-4 shadow-sm space-y-3">
+        {search && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#e4f7c6]/45 border border-[#7cd56e]/50 text-xs text-[#171a17]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Search className="w-3.5 h-3.5 text-[#2e5b15] shrink-0" />
+              <span className="truncate">
+                Đang lọc theo từ khóa: <strong className="font-semibold">"{search}"</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams)
+                next.delete('q')
+                next.delete('page')
+                setSearchParams(next)
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2e5b15] hover:underline shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Xóa lọc</span>
+            </button>
+          </div>
+        )}
         {/* Type Filter (Scope Tabs) */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-[#787979] mr-1">Kênh:</span>
-          <div className="elera-scope-tabs">
+        <div className="space-y-2" role="group" aria-label="Kênh bán">
+          <p className="text-xs font-semibold text-[#5c5e63]">Kênh bán</p>
+          <div className="elera-scope-tabs flex-wrap">
             {[
               { key: 'all', label: 'Tất cả' },
               { key: 'dine_in', label: 'Tại bàn' },
@@ -177,8 +208,9 @@ export const AdminOrdersPage: FC = () => {
               <button
                 key={item.key}
                 type="button"
+                aria-pressed={typeFilter === item.key}
                 onClick={() => setType(item.key as OrderType | 'all')}
-                className={`elera-pill-scope ${typeFilter === item.key ? 'selected' : ''}`}
+                className={`elera-pill-scope min-h-11 ${typeFilter === item.key ? 'selected' : ''}`}
               >
                 {item.label}
               </button>
@@ -187,8 +219,8 @@ export const AdminOrdersPage: FC = () => {
         </div>
 
         {/* Status Filter (Filter Chips) */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#e2e3e3]">
-          <span className="text-xs font-semibold text-[#787979] mr-1">Trạng thái:</span>
+        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#e2e3e3]" role="group" aria-label="Trạng thái đơn">
+          <p className="basis-full text-xs font-semibold text-[#5c5e63] mb-1">Trạng thái</p>
           {[
             { key: 'all', label: 'Tất cả' },
             { key: 'pending', label: 'Chờ xử lý' },
@@ -197,13 +229,15 @@ export const AdminOrdersPage: FC = () => {
             { key: 'served', label: 'Đã phục vụ' },
             { key: 'delivering', label: 'Đang ship' },
             { key: 'completed', label: 'Hoàn thành' },
+            { key: 'rejected', label: 'Từ chối' },
             { key: 'cancelled', label: 'Đã hủy' },
           ].map((item) => (
             <button
               key={item.key}
               type="button"
+              aria-pressed={statusFilter === item.key}
               onClick={() => setStatus(item.key as OrderStatus | 'all')}
-              className={`elera-filter-chip ${statusFilter === item.key ? 'selected' : ''}`}
+              className={`elera-filter-chip min-h-11 ${statusFilter === item.key ? 'selected' : ''}`}
             >
               <span>{item.label}</span>
             </button>
@@ -211,9 +245,10 @@ export const AdminOrdersPage: FC = () => {
         </div>
       </div>
 
-      {/* Orders Table (Elera Card Table) */}
-      <div className="bg-white border border-[#e2e3e3] rounded-2xl shadow-sm overflow-hidden">
-        {error ? (
+      <section aria-label="Danh sách đơn hàng" aria-busy={isLoading}>
+        {!hasLoaded ? (
+          <AdminLoading variant="block" label="Đang tải hàng đợi đơn hàng..." />
+        ) : error ? (
           <div className="py-12 px-4 text-center">
             <p className="text-xs text-rose-600 mb-3">{error}</p>
             <button
@@ -229,117 +264,64 @@ export const AdminOrdersPage: FC = () => {
             <p className="text-xs font-medium">Không tìm thấy đơn hàng nào phù hợp với bộ lọc</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-[#787979] bg-[#faf9f7] border-b border-[#e2e3e3] uppercase text-[11px] font-semibold">
-                <tr>
-                  <th className="py-3 px-4">Mã đơn</th>
-                  <th className="py-3 px-3">Loại đơn</th>
-                  <th className="py-3 px-4">Khách / Bàn</th>
-                  <th className="py-3 px-3">Số món</th>
-                  <th className="py-3 px-3">Tổng tiền</th>
-                  <th className="py-3 px-3">Trạng thái</th>
-                  <th className="py-3 px-3">Thanh toán</th>
-                  <th className="py-3 px-3">Thời gian</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e2e3e3] text-[#5c5e63]">
-                {orders.map((order) => (
-                  <tr
-                    key={order.id}
-                    className="hover:bg-[#faf9f7] transition cursor-pointer"
-                    onClick={() => openOrderDetail(order.id)}
-                  >
-                    <td className="py-3.5 px-4 font-mono font-bold text-[#171a17] whitespace-nowrap">
-                      {order.code}
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium ${
-                          order.order_type === 'dine_in'
-                            ? 'bg-[#e4f7c6] text-[#3e6300] border border-[#c4e899]'
-                            : order.order_type === 'takeaway'
-                            ? 'bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]'
-                            : 'bg-[#f3e8ff] text-[#7e22ce] border border-[#e1c5fc]'
-                        }`}
-                      >
-                        {order.order_type === 'dine_in'
-                          ? 'Tại bàn'
-                          : order.order_type === 'takeaway'
-                          ? 'Mang đi'
-                          : 'Giao hàng'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-medium text-[#171a17]">
-                      {order.order_type === 'dine_in'
-                        ? (order.table_name_snapshot || 'Bàn không tên')
-                        : `${order.customer_name || 'Khách online'} (${order.customer_phone || ''})`}
-                    </td>
-                    <td className="py-3.5 px-3 text-[#787979]">
-                      {order.item_count} món
-                    </td>
-                    <td className="py-3.5 px-3 font-mono font-semibold text-[#171a17]">
-                      {order.total_vnd.toLocaleString('vi-VN')}đ
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      {statusBadge(order.status)}
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          order.payment_status === 'paid'
-                            ? 'bg-[#e4f7c6] text-[#3e6300] border border-[#c4e899]'
-                            : 'bg-[#faf1dc] text-[#a06b00] border border-[#f2deae]'
-                        }`}
-                      >
-                        {order.payment_status === 'paid' ? 'Đã trả' : 'Chưa trả'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-3 text-[#787979] font-mono text-[11px] whitespace-nowrap">
-                      {new Date(order.created_at).toLocaleTimeString('vi-VN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {orders.map((order) => {
+              const isDineIn = order.order_type === 'dine_in'
+              const customer = isDineIn ? order.table_name_snapshot || 'Bàn không tên' : order.customer_name || 'Khách online'
+              const channel = isDineIn ? 'Tại bàn' : order.order_type === 'takeaway' ? 'Mang đi' : 'Giao hàng'
+              return (
+                <li key={order.id} className="grid min-w-0 gap-3 rounded-2xl border border-[#e2e3e3] bg-white p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#171a17] break-all">{order.code}</span>
+                    {statusBadge(order.status)}
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-3 text-sm">
+                    <div className="min-w-0 text-[#171a17]">
+                      <p className="font-medium wrap-anywhere">{customer}</p>
+                      {!isDineIn && order.customer_phone && <p className="text-xs text-[#5c5e63]">{order.customer_phone}</p>}
+                    </div>
+                    <div>
+                      <p className="font-semibold tabular-nums text-[#171a17]">{order.total_vnd.toLocaleString('vi-VN')} đ</p>
+                      <p className="text-xs text-[#5c5e63]">
+                        {order.payment_status === 'paid' ? 'Đã trả' : order.payment_status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa trả'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e2e3e3] pt-3">
+                    <p className="text-xs text-[#5c5e63]">
+                      {channel} · {order.item_count} món · {new Date(order.created_at).toLocaleTimeString('vi-VN', {
+                        hour: '2-digit', minute: '2-digit',
                       })}
-                    </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => openOrderDetail(order.id)}
-                        className="elera-btn-secondary h-7 px-2.5 text-xs gap-1 shadow-2xs"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Chi tiết</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </p>
+                    <button type="button" onClick={() => openOrderDetail(order.id)} className="elera-btn-secondary min-h-11">
+                      <Eye className="w-4 h-4" aria-hidden="true" /> Chi tiết
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </div>
+      </section>
 
-      <div className="flex items-center justify-between text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>{total} đơn · Trang {page + 1}</span>
         <div className="flex gap-2">{[-1, 1].map(delta => <button key={delta} className="elera-btn-secondary" disabled={isLoading || (delta < 0 ? page === 0 : (page + 1) * 50 >= total)} onClick={() => {
           const next = new URLSearchParams(searchParams); next.set('page', String(page + delta)); setSearchParams(next)
         }}>{delta < 0 ? 'Trang trước' : 'Trang sau'}</button>)}</div>
       </div>
-      {searchParams.get('action') === 'new' && <AdminCreateOrder initialType={typeFilter === 'delivery' ? 'delivery' : 'dine_in'} onClose={() => {
-        const next = new URLSearchParams(searchParams); next.delete('action'); setSearchParams(next)
+      {searchParams.get('action') === 'new' && <AdminCreateOrder initialType={initialCreateType} onClose={() => {
+        const next = new URLSearchParams(searchParams); next.delete('action'); next.delete('createType'); setSearchParams(next)
       }} onCreated={id => {
-        const next = new URLSearchParams(searchParams); next.delete('action'); next.set('orderId', id); setSearchParams(next); triggerRefresh()
+        const next = new URLSearchParams(searchParams); next.delete('action'); next.delete('createType'); next.set('orderId', id); setSearchParams(next); triggerRefresh()
       }} />}
       {/* Order Detail Modal */}
       {selectedOrderId && (
         <AdminOrderDetailModal
+          key={selectedOrderId}
           orderId={selectedOrderId}
           onClose={closeOrderDetail}
-          onOrderUpdated={() => {
-            void loadOrders()
-            triggerRefresh()
-          }}
+          onOrderUpdated={triggerRefresh}
         />
       )}
     </div>

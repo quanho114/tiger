@@ -1,10 +1,12 @@
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
+import { useState, useEffect, useEffectEvent, useCallback, useRef, Suspense } from 'react'
 import type { FC } from 'react'
+import { isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   ClipboardList,
   Armchair,
+  CalendarCheck,
   ReceiptText,
   Utensils,
   BarChart3,
@@ -15,15 +17,14 @@ import {
   Search,
   Bell,
   RefreshCw,
-  Menu,
+  Ellipsis,
   X,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
-  ChevronDown,
   Sparkles,
 } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
+import { ApiError } from '@/shared/lib/api/types'
+import { supabase } from '@/shared/lib/supabase'
 import type { AdminDashboardData } from '../types'
 import { useAuth } from '../../auth'
 import { AdminContext } from './AdminContext'
@@ -38,25 +39,45 @@ export const AdminLayout: FC = () => {
   const navigate = useNavigate()
 
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date())
-  const [refreshKey, setRefreshKey] = useState<number>(0)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [healthRefreshKey, setHealthRefreshKey] = useState(0)
   const [health, setHealth] = useState<AdminDashboardData | null>(null)
   const [connectionError, setConnectionError] = useState(false)
+  const [rateLimitedUntil, setRateLimitedUntil] = useState<number | null>(null)
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false)
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(false)
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false)
   const [searchKeyword, setSearchKeyword] = useState<string>('')
   const [isUserMenuOpen, setIsUserMenuOpen] = useState<boolean>(false)
   const userMenuRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const lastPollAt = useRef(0)
   const closeSidebar = useCallback(() => setIsSidebarOpen(false), [])
   const sidebarRef = useDrawerFocus(isSidebarOpen, closeSidebar)
 
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 1280px)')
-    const closeOnDesktop = () => { if (desktop.matches) closeSidebar() }
-    desktop.addEventListener('change', closeOnDesktop)
-    return () => desktop.removeEventListener('change', closeOnDesktop)
-  }, [closeSidebar])
+    const params = new URLSearchParams(location.search)
+    const q = params.get('q')
+    setSearchKeyword(location.pathname === '/admin/orders' ? q ?? '' : '')
+    setIsMobileSearchOpen(false)
+    setIsUserMenuOpen(false)
+    closeSidebar()
+  }, [closeSidebar, location.pathname, location.search])
+
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setIsMobileSearchOpen(true)
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus()
+          searchInputRef.current?.select()
+        })
+      }
+    }
+    document.addEventListener('keydown', handleShortcut)
+    return () => document.removeEventListener('keydown', handleShortcut)
+  }, [])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -80,40 +101,94 @@ export const AdminLayout: FC = () => {
   }, [isUserMenuOpen])
 
   const triggerRefresh = useCallback(() => {
+    if (rateLimitedUntil && Date.now() < rateLimitedUntil) return
     setIsRefreshing(true)
+    lastPollAt.current = Date.now()
+    setHealthRefreshKey((prev) => prev + 1)
     setRefreshKey((prev) => prev + 1)
+  }, [rateLimitedUntil])
 
-  }, [])
+  const returnToLogin = useEffectEvent(async () => {
+    await signOut('local')
+    navigate('/admin/login', {
+      replace: true,
+      state: { from: location, sessionExpired: true },
+    })
+  })
 
   useEffect(() => {
     let active = true
-    void adminApi.get<AdminDashboardData>('/dashboard').then(res => {
-      if (active) { setHealth(res.data); setConnectionError(false); setLastRefreshedAt(new Date()) }
-    }).catch(() => { if (active) { setConnectionError(true); setHealth(null) } })
-      .finally(() => { if (active) setIsRefreshing(false) })
+    lastPollAt.current = Date.now()
+    async function loadHealth() {
+      let recovered = false
+      try {
+        const res = await adminApi.get<AdminDashboardData>('/dashboard').catch(async (error: unknown) => {
+          if (!active || !(error instanceof ApiError) || error.status !== 401) throw error
+
+          setIsRefreshing(true)
+          const { data, error: refreshError } = await supabase.auth.refreshSession()
+          if (!active) return
+          if (refreshError && !isAuthSessionMissingError(refreshError) &&
+              ![400, 401, 403].includes(refreshError.status ?? 0)) {
+            throw refreshError
+          }
+          if (!data.session) {
+            await returnToLogin()
+            return
+          }
+
+          recovered = true
+          return adminApi.get<AdminDashboardData>('/dashboard')
+        })
+        if (!active || !res) return
+
+        setHealth(res.data)
+        setConnectionError(false)
+        setRateLimitedUntil(null)
+        setLastRefreshedAt(new Date())
+        if (recovered) setRefreshKey(key => key + 1)
+      } catch (error: unknown) {
+        if (!active) return
+        if (error instanceof ApiError && error.status === 401) {
+          await returnToLogin()
+        } else if (error instanceof ApiError && error.status === 429) {
+          setRateLimitedUntil(Date.now() + (error.retryAfterSeconds ?? 60) * 1000)
+        } else {
+          setConnectionError(true)
+        }
+      } finally {
+        if (active) setIsRefreshing(false)
+      }
+    }
+    void loadHealth()
     return () => { active = false }
-  }, [refreshKey])
+  }, [healthRefreshKey])
 
-  // Auto-refresh poll every 15s when document is visible
+  const livePage = ['/admin', '/admin/orders', '/admin/tables', '/admin/reservations'].includes(location.pathname)
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        triggerRefresh()
-      }
-    }, 15000)
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        triggerRefresh()
-      }
+    const refreshVisiblePage = () => {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastPollAt.current < 15000) return
+      setHealthRefreshKey((value) => value + 1)
+      if (livePage) setRefreshKey((value) => value + 1)
     }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
+    if (rateLimitedUntil !== null) {
+      const retry = window.setTimeout(() => {
+        setRateLimitedUntil(null)
+        if (document.visibilityState !== 'visible') return
+        setHealthRefreshKey((value) => value + 1)
+        if (livePage) setRefreshKey((value) => value + 1)
+      }, Math.max(0, rateLimitedUntil - Date.now()))
+      return () => window.clearTimeout(retry)
+    }
+    const interval = window.setInterval(refreshVisiblePage, 30000)
+    document.addEventListener('visibilitychange', refreshVisiblePage)
     return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshVisiblePage)
     }
-  }, [triggerRefresh])
+  }, [livePage, rateLimitedUntil])
 
   const handleSignOut = async () => {
     await signOut()
@@ -122,8 +197,16 @@ export const AdminLayout: FC = () => {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!searchKeyword.trim()) return
-    navigate(`/admin/orders?q=${encodeURIComponent(searchKeyword.trim())}`)
+    const params = new URLSearchParams(location.pathname === '/admin/orders' ? location.search : '')
+    const query = searchKeyword.trim()
+    if (query) params.set('q', query)
+    else params.delete('q')
+    params.delete('page')
+    params.delete('orderId')
+    params.delete('action')
+    params.delete('createType')
+    setIsMobileSearchOpen(false)
+    navigate({ pathname: '/admin/orders', search: params.toString() })
   }
 
   const navGroups = [
@@ -132,7 +215,8 @@ export const AdminLayout: FC = () => {
       items: [
         { label: 'Tổng quan', path: '/admin', exact: true, icon: LayoutDashboard },
         { label: 'Đơn hàng', path: '/admin/orders', exact: false, icon: ClipboardList, badge: health?.pending_orders_count },
-        { label: 'Bàn & Đặt chỗ', path: '/admin/tables', exact: false, icon: Armchair, badge: health?.open_visits_count },
+        { label: 'Sơ đồ bàn', path: '/admin/tables', exact: false, icon: Armchair, badge: health?.open_visits_count },
+        { label: 'Lịch đặt bàn', path: '/admin/reservations', exact: false, icon: CalendarCheck, badge: health?.confirmed_bookings_today_count },
         { label: 'Hóa đơn', path: '/admin/invoices', exact: false, icon: ReceiptText },
       ],
     },
@@ -155,7 +239,7 @@ export const AdminLayout: FC = () => {
 
   const isActive = (itemPath: string, exact: boolean) => {
     if (exact) return location.pathname === itemPath
-    return location.pathname.startsWith(itemPath)
+    return location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`)
   }
 
   const initials = adminProfile?.displayName
@@ -169,180 +253,84 @@ export const AdminLayout: FC = () => {
 
   return (
     <AdminContext.Provider
-      value={{ lastRefreshedAt, refreshKey, triggerRefresh, isRefreshing }}
+      value={{ lastRefreshedAt, refreshKey, triggerRefresh, isRefreshing: isRefreshing || rateLimitedUntil !== null }}
     >
-      <div className="admin-elera-scope min-h-screen flex flex-col md:flex-row antialiased selection:bg-[#7cd56e]/30 selection:text-[#121212]">
-        {/* Sidebar (Elera Collapsible 270px ⇄ 72px) */}
-        <aside
-          id="admin-navigation"
-          aria-label="Menu quản trị"
-          ref={sidebarRef}
-          className={`fixed inset-y-0 left-0 z-40 bg-white border-r border-[#e2e3e3] flex flex-col transition-[width,margin-left,transform,visibility] duration-200 ${
-            isCollapsed ? 'w-[min(300px,calc(100vw-48px))] xl:w-[72px]' : 'w-[min(300px,calc(100vw-48px))] xl:w-[270px]'
-          } ${
-            isSidebarOpen ? 'translate-x-0 visible' : '-translate-x-full invisible xl:translate-x-0 xl:visible'
-          }`}
-        >
-          {/* Brand Header */}
-          <div className="h-16 px-4 border-b border-[#e2e3e3] flex items-center justify-between shrink-0">
-            <Link to="/admin" className="flex items-center gap-2.5 min-w-0">
-              <img
-                src="/brand/tiger345/source-exact/tiger-icon-dark.svg"
-                alt="Logo Tiger 345"
-                className="w-8 h-8 rounded-xl object-contain shadow-xs shrink-0"
-              />
-              {(
-                <div className={`min-w-0 ${isCollapsed ? 'xl:hidden' : ''}`}>
-                  <h1 className="text-[13.5px] font-bold tracking-tight text-[#171a17] leading-tight truncate">
-                    TIGER 345
-                  </h1>
-                  <p className="text-[10.5px] text-[#787979] font-medium leading-none truncate">
-                    Bếp & Quán
-                  </p>
-                </div>
-              )}
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => setIsCollapsed(!isCollapsed)}
-              className="hidden xl:flex p-1.5 text-[#787979] hover:text-[#171a17] hover:bg-[#edece9] rounded-lg transition"
-              title={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-            >
-              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-            </button>
-            <button type="button" className="xl:hidden inline-flex size-11 items-center justify-center rounded-lg text-[#5c5e63] hover:bg-[#edece9]" aria-label="Đóng menu quản trị" onClick={() => setIsSidebarOpen(false)}>
-              <X className="size-5" />
-            </button>
-          </div>
-
-          {/* Navigation Groups */}
-          <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
-            {navGroups.map((group, gIdx) => (
-              <div key={gIdx} className="space-y-1">
-                {group.group && (
-                  <p className={`px-3 text-[10px] font-bold tracking-wider text-[#8a8f89] uppercase mb-1.5 ${isCollapsed ? 'xl:hidden' : ''}`}>
-                    {group.group}
-                  </p>
-                )}
-                {group.items.map((item) => {
-                  const active = isActive(item.path, item.exact)
-                  const Icon = item.icon
-                  return (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      onClick={() => setIsSidebarOpen(false)}
-                      title={isCollapsed ? item.label : undefined}
-                      className={`flex min-h-11 xl:min-h-0 items-center gap-3 px-3 py-2 rounded-lg text-sm xl:text-xs font-medium transition-colors ${
-                        active
-                          ? 'bg-[#7cd56e] text-[#0f170e] font-semibold shadow-xs'
-                          : 'text-[#5c5e63] hover:bg-[#edece9] hover:text-[#171a17]'
-                      }`}
-                    >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#0f170e]' : 'text-[#787979]'}`} />
-                      <span className={`truncate ${isCollapsed ? 'xl:hidden' : ''}`}>{item.label}</span>
-                      {item.badge !== undefined && (
-                        <small className={`ml-auto px-1.5 py-0.5 rounded bg-[#e2e3e3] text-[#4f534e] text-[10px] font-bold ${isCollapsed ? 'xl:hidden' : ''}`}>
-                          {item.badge}
-                        </small>
-                      )}
-                    </Link>
-                  )
-                })}
-              </div>
-            ))}
-          </nav>
-
-          {/* User Profile Footer */}
-          <div className="p-3 border-t border-[#e2e3e3] bg-white shrink-0">
-            <div className={`flex items-center justify-between p-2 rounded-xl bg-[#f6f5f3] border border-[#e2e3e3] ${isCollapsed ? 'xl:justify-center xl:p-1.5' : ''}`}>
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-[#7cd56e]/20 text-[#24541c] flex items-center justify-center font-bold text-xs shrink-0 border border-[#7cd56e]/40">
-                  {initials}
-                </div>
-                {(
-                  <div className={`min-w-0 ${isCollapsed ? 'xl:hidden' : ''}`}>
-                    <p className="text-xs font-semibold text-[#171a17] truncate">
-                      {adminProfile?.displayName || 'Bếp Trưởng'}
-                    </p>
-                    <p className="text-[10px] text-[#787979] font-medium">
-                      Admin chính
-                    </p>
-                  </div>
-                )}
-              </div>
-              {(
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  className={`p-1.5 text-[#787979] hover:text-[#171a17] hover:bg-white rounded-lg transition ${isCollapsed ? 'xl:hidden' : ''}`}
-                  title="Về trang chủ"
-                  aria-label="Về trang chủ"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        </aside>
-
-        {/* Backdrop for mobile */}
+      <div className="admin-elera-scope min-h-dvh antialiased">
         {isSidebarOpen && (
-          <div
-            className="fixed inset-0 z-30 bg-black/20 backdrop-blur-xs xl:hidden"
-            onClick={() => setIsSidebarOpen(false)}
-          />
+          <>
+            <div className="admin-nav-scrim" aria-hidden="true" onClick={closeSidebar} />
+            <div id="admin-navigation" role="dialog" aria-modal="true" aria-label="Menu quản trị" ref={sidebarRef} className="admin-nav-drawer">
+              <div className="admin-drawer-header">
+                <h2>Menu quản trị</h2>
+                <button type="button" className="elera-icon-btn" aria-label="Đóng menu quản trị" onClick={closeSidebar}>
+                  <X size={20} />
+                </button>
+              </div>
+              <nav aria-label="Tất cả mục quản trị" className="admin-drawer-links">
+                {navGroups.map((group) => (
+                  <section key={group.group}>
+                    <h3>{group.group}</h3>
+                    {group.items.map(({ label, path, exact, icon: Icon, badge }) => (
+                      <Link key={path} to={path} onClick={closeSidebar} aria-current={isActive(path, exact) ? 'page' : undefined}>
+                        <Icon size={20} aria-hidden="true" />
+                        <span>{label}</span>
+                        {!!badge && <small>{badge}</small>}
+                      </Link>
+                    ))}
+                  </section>
+                ))}
+                <Link to="/" onClick={closeSidebar}><ArrowLeft size={20} aria-hidden="true" /> Về trang chủ</Link>
+              </nav>
+            </div>
+          </>
         )}
 
-        {/* Main Content Area */}
-        <div className={`flex-1 flex flex-col min-w-0 transition-[width,margin-left,transform,visibility] duration-200 ${
-          isCollapsed ? 'xl:ml-[72px]' : 'xl:ml-[270px]'
-        }`}>
+        <div className="admin-workspace min-w-0" inert={isSidebarOpen}>
           {/* Top Bar (Elera Topbar 64px) */}
-          <header className="admin-topbar h-16 bg-white border-b border-[#e2e3e3] px-4 md:px-8 flex items-center justify-between sticky top-0 z-20">
+          <header className="admin-topbar">
             <div className="admin-mobile-brand">
-              <button type="button" className="elera-icon-btn" onClick={() => setIsSidebarOpen(true)} aria-label="Mở menu quản trị" aria-expanded={isSidebarOpen} aria-controls="admin-navigation">
-                <Menu className="w-5 h-5" />
-              </button>
+              <img src="/brand/tiger345/source-exact/tiger-icon-light.svg" alt="" className="size-9 rounded-xl" />
               <Link to="/admin" className="min-w-0">
                 <span className="block text-sm font-bold tracking-tight">TIGER 345</span>
                 <span className="block text-xs text-[#787979]">Bếp &amp; Quán</span>
               </Link>
             </div>
-            <button type="button" className="admin-mobile-search-toggle elera-icon-btn" aria-label={isMobileSearchOpen ? 'Đóng tìm kiếm' : 'Tìm đơn hàng'} aria-expanded={isMobileSearchOpen} aria-controls="admin-search" onClick={() => setIsMobileSearchOpen(value => !value)}>
+            <button type="button" className="admin-mobile-search-toggle elera-icon-btn" aria-label={isMobileSearchOpen ? 'Đóng tìm kiếm' : 'Tìm đơn hàng'} aria-expanded={isMobileSearchOpen} aria-controls="admin-search" onClick={() => {
+              setIsMobileSearchOpen(!isMobileSearchOpen)
+              if (!isMobileSearchOpen) requestAnimationFrame(() => searchInputRef.current?.focus())
+            }}>
               {isMobileSearchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
             </button>
             {/* Search Input with Kbd */}
-            <form onSubmit={handleSearchSubmit} id="admin-search" className={`admin-search relative w-full max-w-sm ${isMobileSearchOpen ? 'is-open' : ''}`}>
-              <Search className="w-4 h-4 text-[#787979] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <form onSubmit={handleSearchSubmit} id="admin-search" className="admin-search" hidden={!isMobileSearchOpen}>
               <input
-                type="text"
+                ref={searchInputRef}
+                type="search"
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
-                aria-label="Tìm đơn hàng"
-                placeholder="Tìm mã đơn, tên hoặc số điện thoại..."
-                className="w-full pl-9 pr-14 py-2 text-xs bg-[#f6f5f3] border border-[#d2d2d2] rounded-xl text-[#171a17] placeholder:text-[#787979] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 focus:border-[#7cd56e] transition"
+                onKeyDown={(e) => { if (e.key === 'Escape') setIsMobileSearchOpen(false) }}
+                aria-label="Từ khóa tìm đơn hàng"
+                placeholder="Mã đơn, tên hoặc số điện thoại"
+                className="elera-input min-w-0"
               />
-              <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center px-1.5 py-0.5 rounded border border-[#e2e3e3] bg-white text-[10px] font-medium text-[#787979] font-mono shadow-2xs pointer-events-none">
-                ⌘ K
-              </kbd>
+              <button type="submit" className="elera-btn-primary">Tìm</button>
             </form>
 
             {/* Right Top Bar Actions */}
-            <div className="admin-topbar-actions flex items-center space-x-3 ml-4">
+            <div className="admin-topbar-actions">
               {/* System status badge */}
               <div className="admin-connection-status hidden sm:inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-[#e4f7c6] border border-[#7cd56e]/30 text-[11px] text-[#3e6300] font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#7cd56e] animate-pulse" />
-                <span>{connectionError ? 'Mất kết nối' : health ? 'Đã kết nối' : 'Đang kết nối...'}</span>
+                <span>{rateLimitedUntil !== null ? 'Chờ máy chủ' : connectionError ? 'Mất kết nối' : health ? 'Đã kết nối' : 'Đang kết nối...'}</span>
               </div>
 
               {/* Manual Refresh Button */}
               <button
                 type="button"
                 onClick={triggerRefresh}
-                disabled={isRefreshing}
+                disabled={isRefreshing || rateLimitedUntil !== null}
                 className="admin-refresh elera-icon-btn disabled:opacity-50"
+                aria-label="Làm mới dữ liệu quản trị"
                 title={`Cập nhật lúc ${lastRefreshedAt.toLocaleTimeString('vi-VN')}`}
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#7cd56e]' : ''}`} />
@@ -352,7 +340,13 @@ export const AdminLayout: FC = () => {
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => navigate('/admin/orders')}
+                  onClick={() =>
+                    navigate(
+                      (health?.pending_orders_count ?? 0) > 0
+                        ? '/admin/orders?status=pending'
+                        : '/admin/orders'
+                    )
+                  }
                   className="elera-icon-btn relative"
                   title="Thông báo đơn hàng"
                 >
@@ -367,7 +361,8 @@ export const AdminLayout: FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/admin/orders?action=new')}
-                className="admin-create-order elera-btn-primary hidden sm:inline-flex"
+                className="admin-create-order elera-btn-primary"
+                aria-label="Tạo đơn nhanh"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Tạo đơn</span>
@@ -379,17 +374,13 @@ export const AdminLayout: FC = () => {
                   type="button"
                   onClick={() => setIsUserMenuOpen((prev) => !prev)}
                   aria-label="Menu tài khoản quản trị"
-                  className="flex items-center space-x-2 py-1 px-1.5 rounded-lg hover:bg-[#f6f5f3] transition cursor-pointer"
+                  className="flex size-11 items-center justify-center rounded-xl hover:bg-[#f6f5f3] cursor-pointer"
                   aria-expanded={isUserMenuOpen}
                   aria-haspopup="true"
                 >
                   <div className="w-7 h-7 rounded-full bg-[#7cd56e]/20 text-[#24541c] font-bold text-xs flex items-center justify-center border border-[#7cd56e]/40 shrink-0">
                     {initials}
                   </div>
-                  <span className="hidden 2xl:inline text-xs font-medium text-[#171a17] max-w-[120px] truncate">
-                    {adminProfile?.displayName || 'Bếp Trưởng'}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#787979] hidden 2xl:inline" />
                 </button>
 
                 {isUserMenuOpen && (
@@ -405,10 +396,13 @@ export const AdminLayout: FC = () => {
                     </div>
 
                     <div className="py-1">
+                      <button type="button" disabled={isRefreshing || rateLimitedUntil !== null} onClick={() => { setIsUserMenuOpen(false); triggerRefresh() }} className="admin-account-action admin-mobile-refresh disabled:opacity-50">
+                        <RefreshCw size={16} aria-hidden="true" /> Làm mới dữ liệu quản trị
+                      </button>
                       <Link
                         to="/admin/accounts"
                         onClick={() => setIsUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-[#171a17] hover:bg-[#f6f5f3] transition"
+                        className="admin-account-action"
                       >
                         <Users className="w-4 h-4 text-[#787979]" />
                         <span>Tài khoản admin</span>
@@ -416,7 +410,7 @@ export const AdminLayout: FC = () => {
                       <Link
                         to="/admin/settings"
                         onClick={() => setIsUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-[#171a17] hover:bg-[#f6f5f3] transition"
+                        className="admin-account-action"
                       >
                         <Settings className="w-4 h-4 text-[#787979]" />
                         <span>Cài đặt hệ thống</span>
@@ -431,7 +425,7 @@ export const AdminLayout: FC = () => {
                         setIsUserMenuOpen(false)
                         handleSignOut()
                       }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      className="admin-account-action text-rose-700"
                     >
                       <LogOut className="w-4 h-4" />
                       <span>Đăng xuất</span>
@@ -443,13 +437,30 @@ export const AdminLayout: FC = () => {
           </header>
 
           {/* Routed Page Content */}
-          <main className="flex-1 p-4 md:p-6 2xl:p-8">
+          <main className="admin-main">
+            {rateLimitedUntil !== null && (
+              <p role="status" className="admin-inline-warning mb-4">
+                Máy chủ đang giới hạn số yêu cầu. Hệ thống sẽ thử kết nối lại sau ít giây.
+              </p>
+            )}
             <ErrorBoundary variant="inline">
               <Suspense fallback={<AdminPageSkeleton />}>
                 <Outlet />
               </Suspense>
             </ErrorBoundary>
           </main>
+          <nav className="admin-dock" aria-label="Điều hướng quản trị">
+            {navGroups[0].items.slice(0, 4).map(({ label, path, exact, icon: Icon }) => (
+              <Link key={path} to={path} aria-current={isActive(path, exact) ? 'page' : undefined}>
+                <Icon size={21} aria-hidden="true" />
+                <span>{label}</span>
+              </Link>
+            ))}
+            <button type="button" onClick={() => setIsSidebarOpen(true)} aria-label="Mở menu quản trị" aria-expanded={isSidebarOpen} aria-controls={isSidebarOpen ? 'admin-navigation' : undefined}>
+              <Ellipsis size={21} aria-hidden="true" />
+              <span>Thêm</span>
+            </button>
+          </nav>
         </div>
       </div>
     </AdminContext.Provider>

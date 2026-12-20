@@ -8,7 +8,12 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import pg from 'pg'
 import { configuredValue } from '../_shared/environment.ts'
 import { handleCorsPreflight } from '../_shared/cors.ts'
-import { getOrCreateRequestId, getClientIp, jsonResponse } from '../_shared/request.ts'
+import {
+  getOrCreateRequestId,
+  getClientIp,
+  jsonResponse,
+  STRICT_UUID_PATTERN,
+} from '../_shared/request.ts'
 import { toErrorResponse, AppError } from '../_shared/errors.ts'
 import { requireCustomer } from '../_shared/auth.ts'
 import { assertRateLimit } from '../_shared/rate-limit.ts'
@@ -75,6 +80,13 @@ function getSupabaseAdmin(): SupabaseClient {
   return cachedAdmin
 }
 
+const ORDER_DETAIL_RE = new RegExp(`^/me/orders/(${STRICT_UUID_PATTERN})$`)
+const ORDER_CLAIM_RE = new RegExp(`^/me/orders/(${STRICT_UUID_PATTERN})/claim$`)
+const RESV_CANCEL_RE = new RegExp(`^/me/reservations/(${STRICT_UUID_PATTERN})/cancel$`)
+const RESV_DETAIL_RE = new RegExp(`^/me/reservations/(${STRICT_UUID_PATTERN})$`)
+const ADDRESS_ID_RE = new RegExp(`^/me/addresses/(${STRICT_UUID_PATTERN})$`)
+const FAVORITE_ITEM_RE = new RegExp(`^/me/favorites/(${STRICT_UUID_PATTERN})$`)
+
 export async function handleCustomerApi(
   req: Request,
   ctx: FunctionContext = {}
@@ -89,6 +101,13 @@ export async function handleCustomerApi(
 
   try {
     const clientIp = getClientIp(req)
+
+    // 1.5 Pre-auth IP Rate Limit (defends GoTrue + DB pool from unauthenticated token spam)
+    await assertRateLimit(pool, {
+      key: `customer_preauth:${clientIp}`,
+      limit: 120,
+      windowSeconds: 60,
+    })
 
     // 2. Customer Auth Verification & Deletion Check (Invariant V04)
     const actor = await requireCustomer(req, supabaseAdmin, pool)
@@ -166,7 +185,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} /me/orders`)
     }
 
-    const orderDetailMatch = path.match(/^\/me\/orders\/([0-9a-fA-F-]+)$/)
+    const orderDetailMatch = path.match(ORDER_DETAIL_RE)
     if (orderDetailMatch) {
       if (req.method === 'GET') {
         return await handleGetOrderDetail(req, actor, pool, requestId, orderDetailMatch[1])
@@ -174,7 +193,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} ${path}`)
     }
 
-    const orderClaimMatch = path.match(/^\/me\/orders\/([0-9a-fA-F-]+)\/claim$/)
+    const orderClaimMatch = path.match(ORDER_CLAIM_RE)
     if (orderClaimMatch) {
       if (req.method === 'POST') {
         return await handleClaimOrder(req, actor, pool, requestId, orderClaimMatch[1])
@@ -190,7 +209,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} /me/reservations`)
     }
 
-    const resvCancelMatch = path.match(/^\/me\/reservations\/([0-9a-fA-F-]+)\/cancel$/)
+    const resvCancelMatch = path.match(RESV_CANCEL_RE)
     if (resvCancelMatch) {
       if (req.method === 'POST') {
         return await handleCancelReservation(req, actor, pool, requestId, resvCancelMatch[1])
@@ -198,7 +217,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} ${path}`)
     }
 
-    const resvDetailMatch = path.match(/^\/me\/reservations\/([0-9a-fA-F-]+)$/)
+    const resvDetailMatch = path.match(RESV_DETAIL_RE)
     if (resvDetailMatch) {
       if (req.method === 'GET') {
         return await handleGetReservationDetail(req, actor, pool, requestId, resvDetailMatch[1])
@@ -217,7 +236,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} /me/addresses`)
     }
 
-    const addressMatch = path.match(/^\/me\/addresses\/([0-9a-fA-F-]+)$/)
+    const addressMatch = path.match(ADDRESS_ID_RE)
     if (addressMatch) {
       const addressId = addressMatch[1]
       if (req.method === 'PATCH') {
@@ -237,7 +256,7 @@ export async function handleCustomerApi(
       throw AppError.notFound(`Phương thức không được hỗ trợ: ${req.method} /me/favorites`)
     }
 
-    const favMatch = path.match(/^\/me\/favorites\/([0-9a-fA-F-]+)$/)
+    const favMatch = path.match(FAVORITE_ITEM_RE)
     if (favMatch) {
       const itemId = favMatch[1]
       if (req.method === 'PUT') {

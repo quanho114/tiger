@@ -12,8 +12,9 @@
 import { Buffer } from 'node:buffer'
 import type pg from 'pg'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import { jsonResponse, parseJsonBody, parseTimestampUuidCursor } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
+import { assertRateLimit } from '../_shared/rate-limit.ts'
 import type { AuthActor } from '../_shared/types.ts'
 import { sha256 } from '../_shared/crypto.ts'
 import {
@@ -58,15 +59,7 @@ export function handleCustomerDbError(err: unknown): never {
 }
 
 async function parseBody<T>(req: Request): Promise<T> {
-  try {
-    const text = await req.text()
-    if (!text || text.trim() === '') {
-      return {} as T
-    }
-    return JSON.parse(text) as T
-  } catch {
-    throw AppError.validation('Nội dung yêu cầu (JSON) không hợp lệ')
-  }
+  return parseJsonBody<T>(req)
 }
 
 // -----------------------------------------------------------------------------
@@ -380,16 +373,12 @@ export async function handleGetOrders(
   }
 
   if (cursorParam) {
-    try {
-      const decoded = Buffer.from(cursorParam, 'base64').toString('utf-8')
-      const [cursorCreatedAt, cursorId] = decoded.split('|')
-      if (cursorCreatedAt && cursorId) {
-        conditions.push(`(o.created_at, o.id) < ($${idx++}, $${idx++})`)
-        values.push(cursorCreatedAt, cursorId)
-      }
-    } catch {
-      // Ignore invalid cursor
+    const parsedCursor = parseTimestampUuidCursor(cursorParam)
+    if (!parsedCursor) {
+      throw AppError.validation('Tham số cursor phân trang không hợp lệ')
     }
+    conditions.push(`(o.created_at, o.id) < ($${idx++}::timestamptz, $${idx++}::uuid)`)
+    values.push(parsedCursor.timestamp, parsedCursor.id)
   }
 
   const query = `
@@ -602,6 +591,13 @@ export async function handleClaimOrder(
     throw AppError.validation('Mã bí mật claim đơn (claim_secret) phải có độ dài từ 16 đến 128 ký tự')
   }
 
+  // Per-order rate limit prevents brute-forcing claim_secret for a specific order
+  await assertRateLimit(pool, {
+    key: `claim_order:${orderId}`,
+    limit: 10,
+    windowSeconds: 300,
+  })
+
   const claimSecretHash = sha256(claimSecret)
 
   try {
@@ -663,16 +659,12 @@ export async function handleGetReservations(
   }
 
   if (cursorParam) {
-    try {
-      const decoded = Buffer.from(cursorParam, 'base64').toString('utf-8')
-      const [cursorStartsAt, cursorId] = decoded.split('|')
-      if (cursorStartsAt && cursorId) {
-        conditions.push(`(starts_at, id) < ($${idx++}, $${idx++})`)
-        values.push(cursorStartsAt, cursorId)
-      }
-    } catch {
-      // Ignore
+    const parsedCursor = parseTimestampUuidCursor(cursorParam)
+    if (!parsedCursor) {
+      throw AppError.validation('Tham số cursor phân trang không hợp lệ')
     }
+    conditions.push(`(starts_at, id) < ($${idx++}::timestamptz, $${idx++}::uuid)`)
+    values.push(parsedCursor.timestamp, parsedCursor.id)
   }
 
   const query = `
@@ -1324,21 +1316,27 @@ export async function handleDeleteProfile(
     throw AppError.authRequired('Yêu cầu đăng nhập để thực hiện thao tác này')
   }
 
-  // 1. Recent Authentication Gate: Check user.last_sign_in_at (<= 600s / 10m)
+  // 1. Recent Authentication Gate (fail-closed): Check user.last_sign_in_at (<= 600s / 10m)
   const userRes = await pool.query(
     `SELECT last_sign_in_at FROM auth.users WHERE id = $1`,
     [actor.userId]
   )
   const lastSignInAt = userRes.rows[0]?.last_sign_in_at
-  if (lastSignInAt) {
-    const elapsedSeconds = (Date.now() - new Date(lastSignInAt).getTime()) / 1000
-    if (elapsedSeconds > 600) {
-      throw new AppError(
-        'AUTH_RECENT_REQUIRED',
-        'Vui lòng đăng nhập lại trước khi thực hiện thao tác xóa tài khoản bảo mật (phiên đăng nhập đã quá 10 phút)',
-        401
-      )
-    }
+  const lastSignInMs = lastSignInAt ? new Date(lastSignInAt).getTime() : Number.NaN
+  if (!lastSignInAt || Number.isNaN(lastSignInMs)) {
+    throw new AppError(
+      'AUTH_RECENT_REQUIRED',
+      'Không xác minh được thời gian đăng nhập gần nhất. Vui lòng đăng nhập lại trước khi xóa tài khoản.',
+      401
+    )
+  }
+  const elapsedSeconds = (Date.now() - lastSignInMs) / 1000
+  if (elapsedSeconds > 600) {
+    throw new AppError(
+      'AUTH_RECENT_REQUIRED',
+      'Vui lòng đăng nhập lại trước khi thực hiện thao tác xóa tài khoản bảo mật (phiên đăng nhập đã quá 10 phút)',
+      401
+    )
   }
 
   // 2. Explicit User Confirmation Validation

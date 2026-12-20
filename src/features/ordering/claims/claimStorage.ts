@@ -37,17 +37,11 @@ const PENDING_LIST_KEY = 'tiger_pending_claims'
  * Generates a 32-byte cryptographically secure random secret (64-character hex string).
  */
 export function generateClaimSecret(): string {
-  if (typeof window === 'undefined' || !window.crypto || !window.crypto.getRandomValues) {
-    // Fallback for non-browser environments (e.g. Node tests)
-    const chars = '0123456789abcdef'
-    let str = ''
-    for (let i = 0; i < 64; i++) {
-      str += chars[Math.floor(Math.random() * chars.length)]
-    }
-    return str
+  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('Trình duyệt không hỗ trợ bộ tạo số ngẫu nhiên mật mã an toàn')
   }
   const bytes = new Uint8Array(32)
-  window.crypto.getRandomValues(bytes)
+  globalThis.crypto.getRandomValues(bytes)
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 

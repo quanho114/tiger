@@ -1,9 +1,20 @@
 import { Buffer } from 'node:buffer'
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import {
+  escapeIlikePattern,
+  jsonResponse,
+  parseJsonBody,
+  parseTimestampUuidCursor,
+  STRICT_UUID_PATTERN,
+} from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
 import { isTrustedTestEnvironment } from '../_shared/schedule.ts'
 import { handleDbError } from './db-errors.ts'
 import type { RouteContext } from './context.ts'
+
+const RESV_ID_RE = new RegExp(`^/reservations/(${STRICT_UUID_PATTERN})$`)
+const RESV_TRANSITION_RE = new RegExp(`^/reservations/(${STRICT_UUID_PATTERN})/transition$`)
+const RESV_CONTACT_RE = new RegExp(`^/reservations/(${STRICT_UUID_PATTERN})/contact$`)
+const RESV_NOTE_RE = new RegExp(`^/reservations/(${STRICT_UUID_PATTERN})/note$`)
 
 export async function handleReservationsRoutes({
   req,
@@ -29,9 +40,12 @@ export async function handleReservationsRoutes({
     const conditions: string[] = []
     const values: unknown[] = []
 
-    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+    if (dateParam) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+        throw AppError.validation('Tham số date phải theo định dạng YYYY-MM-DD')
+      }
       values.push(dateParam)
-      conditions.push(`(starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = $${values.length}`)
+      conditions.push(`(starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = $${values.length}::date`)
     }
 
     if (statusParam) {
@@ -40,23 +54,19 @@ export async function handleReservationsRoutes({
     }
 
     if (searchParam) {
-      values.push(`%${searchParam}%`)
+      values.push(`%${escapeIlikePattern(searchParam)}%`)
       conditions.push(
-        `(code ILIKE $${values.length} OR customer_phone ILIKE $${values.length} OR customer_name ILIKE $${values.length})`
+        `(code ILIKE $${values.length} ESCAPE '\\' OR customer_phone ILIKE $${values.length} ESCAPE '\\' OR customer_name ILIKE $${values.length} ESCAPE '\\')`
       )
     }
 
     if (cursorParam) {
-      try {
-        const decoded = Buffer.from(cursorParam, 'base64').toString('utf8')
-        const [cursorStartsAt, cursorId] = decoded.split('|')
-        if (cursorStartsAt && cursorId) {
-          values.push(cursorStartsAt, cursorId)
-          conditions.push(`(starts_at, id) > ($${values.length - 1}, $${values.length})`)
-        }
-      } catch {
-        // ignore malformed cursor
+      const parsedCursor = parseTimestampUuidCursor(cursorParam)
+      if (!parsedCursor) {
+        throw AppError.validation('Tham số cursor phân trang không hợp lệ')
       }
+      values.push(parsedCursor.timestamp, parsedCursor.id)
+      conditions.push(`(starts_at, id) > ($${values.length - 1}::timestamptz, $${values.length}::uuid)`)
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
@@ -118,7 +128,7 @@ export async function handleReservationsRoutes({
   }
 
   // GET /reservations/:id - Reservation detail
-  const singleResvMatch = path.match(/^\/reservations\/([0-9a-fA-F-]{36})$/)
+  const singleResvMatch = path.match(RESV_ID_RE)
   if (singleResvMatch && req.method === 'GET') {
     const reservationId = singleResvMatch[1]
     const res = await pool.query(
@@ -166,7 +176,7 @@ export async function handleReservationsRoutes({
   }
 
   // POST /reservations/:id/transition - Transition reservation state
-  const transitionResvMatch = path.match(/^\/reservations\/([0-9a-fA-F-]{36})\/transition$/)
+  const transitionResvMatch = path.match(RESV_TRANSITION_RE)
   if (transitionResvMatch && req.method === 'POST') {
     const reservationId = transitionResvMatch[1]
     const body = await parseJsonBody<Record<string, unknown>>(req)
@@ -176,6 +186,10 @@ export async function handleReservationsRoutes({
         : Number(body.expected_version)
     const targetStatus = typeof body.target_status === 'string' ? body.target_status.trim() : ''
     const reason = typeof body.reason === 'string' ? body.reason.trim() : null
+
+    if (reason && reason.length > 500) {
+      throw AppError.validation('Lý do chuyển trạng thái không được vượt quá 500 ký tự')
+    }
 
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
       throw AppError.validation('expected_version không hợp lệ (phải là số nguyên >= 1)', {
@@ -220,7 +234,7 @@ export async function handleReservationsRoutes({
   }
 
   // PATCH /reservations/:id/contact - Record phone call outcome
-  const contactResvMatch = path.match(/^\/reservations\/([0-9a-fA-F-]{36})\/contact$/)
+  const contactResvMatch = path.match(RESV_CONTACT_RE)
   if (contactResvMatch && req.method === 'PATCH') {
     const reservationId = contactResvMatch[1]
     const body = await parseJsonBody<Record<string, unknown>>(req)
@@ -229,16 +243,30 @@ export async function handleReservationsRoutes({
         ? body.expected_version
         : Number(body.expected_version)
     const outcome = typeof body.outcome === 'string' ? body.outcome.trim() : ''
-    const contactedAt = typeof body.contacted_at === 'string' ? new Date(body.contacted_at) : null
+    let contactedAt: Date | null = null
+    if (body.contacted_at !== undefined && body.contacted_at !== null && body.contacted_at !== '') {
+      if (typeof body.contacted_at !== 'string') {
+        throw AppError.validation('Thời gian liên hệ (contacted_at) không hợp lệ', {
+          contacted_at: ['Phải là chuỗi thời gian ISO hợp lệ'],
+        })
+      }
+      const parsed = new Date(body.contacted_at)
+      if (Number.isNaN(parsed.getTime())) {
+        throw AppError.validation('Thời gian liên hệ (contacted_at) không hợp lệ', {
+          contacted_at: ['Định dạng thời gian ISO không hợp lệ'],
+        })
+      }
+      contactedAt = parsed
+    }
 
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
       throw AppError.validation('expected_version không hợp lệ', {
         expected_version: ['Bắt buộc'],
       })
     }
-    if (outcome.length === 0) {
-      throw AppError.validation('Kết quả liên hệ (outcome) không được để trống', {
-        outcome: ['Bắt buộc'],
+    if (outcome.length === 0 || outcome.length > 500) {
+      throw AppError.validation('Kết quả liên hệ (outcome) phải từ 1 đến 500 ký tự', {
+        outcome: ['Phải từ 1 đến 500 ký tự'],
       })
     }
 
@@ -262,7 +290,7 @@ export async function handleReservationsRoutes({
   }
 
   // PATCH /reservations/:id/note - Update staff internal note
-  const noteResvMatch = path.match(/^\/reservations\/([0-9a-fA-F-]{36})\/note$/)
+  const noteResvMatch = path.match(RESV_NOTE_RE)
   if (noteResvMatch && req.method === 'PATCH') {
     const reservationId = noteResvMatch[1]
     const body = await parseJsonBody<Record<string, unknown>>(req)
@@ -275,6 +303,11 @@ export async function handleReservationsRoutes({
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
       throw AppError.validation('expected_version không hợp lệ', {
         expected_version: ['Bắt buộc'],
+      })
+    }
+    if (internalNote.length > 2000) {
+      throw AppError.validation('Ghi chú nội bộ không được vượt quá 2000 ký tự', {
+        internal_note: ['Tối đa 2000 ký tự'],
       })
     }
 

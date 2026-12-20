@@ -34,6 +34,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type pg from 'pg'
 import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
+import { requireAdminRole } from '../_shared/auth.ts'
 import type { AuthActor } from '../_shared/types.ts'
 import {
   adminAuditKnowledge,
@@ -88,6 +89,14 @@ export async function handleConciergeKnowledgeRoutes(
 ): Promise<Response | null> {
   if (!path.startsWith('/concierge/knowledge')) {
     return null
+  }
+
+  // Knowledge and allergen governance changes alter customer-facing safety
+  // answers. Reading remains available to active admins, while mutations and
+  // governance audit access require the manager/owner trust boundary.
+  const isMutation = req.method !== 'GET'
+  if (isMutation || path === '/concierge/knowledge/audit') {
+    requireAdminRole(actor, ['owner', 'manager'])
   }
 
   const url = new URL(req.url)

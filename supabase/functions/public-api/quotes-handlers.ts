@@ -1,4 +1,4 @@
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import { jsonResponse, parseJsonBody, STRICT_UUID_REGEX } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
 import { assertRateLimit } from '../_shared/rate-limit.ts'
 import { sha256 } from '../_shared/crypto.ts'
@@ -145,7 +145,7 @@ export async function handleQuotesRoutes({
 
       // Validate delivery_zone_id
       const zoneId = typeof body.delivery_zone_id === 'string' ? body.delivery_zone_id.trim() : ''
-      if (!zoneId || !/^[0-9a-fA-F-]{36}$/.test(zoneId)) {
+      if (!zoneId || !STRICT_UUID_REGEX.test(zoneId)) {
         throw AppError.validation(
           'Mã khu vực giao hàng (delivery_zone_id) không hợp lệ hoặc để trống',
           {

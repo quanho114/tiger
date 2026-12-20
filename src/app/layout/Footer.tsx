@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import {
   MapPin,
   Phone,
-  ArrowUp
+  ArrowUp,
 } from 'lucide-react';
 import { FacebookMark } from '@/shared/ui/FacebookMark';
 import { BotanicalBranch } from '@/shared/ui/BotanicalDecorations';
 import { useCatalog } from '@/features/catalog';
 import { getSiteInfo } from '@/features/restaurant/site';
+
+const AUTHOR_PHONE = '0344123089';
 
 export const Footer: FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { settings } = useCatalog();
@@ -20,19 +22,34 @@ export const Footer: FC<{ compact?: boolean }> = ({ compact = false }) => {
 
   if (compact) {
     return (
-      <footer className="bg-[#fcfaf6] px-6 py-6 font-['Tiger_Home_Body',sans-serif] text-[#0b3477] md:px-10 md:py-7">
-        <div className="mx-auto flex max-w-[1080px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <Link to="/" aria-label="Tiger 345 — Trang chủ" className="flex items-center gap-2 self-start">
-            <img src="/tiger.svg" alt="" width="34" height="34" />
-            <span className="font-['Tiger_Home_Brand',serif] text-[23px] font-bold tracking-tight">Tiger 345<span className="text-[#ed7328]">.</span></span>
-          </Link>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-xs">
-            {site.phoneHref && <a href={site.phoneHref} className="inline-flex min-h-8 items-center gap-2 hover:underline"><Phone size={14} aria-hidden="true" />{site.phoneDisplay}</a>}
-            {site.facebook && <a href={site.facebook} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-2 hover:underline"><FacebookMark size={14} />Facebook</a>}
-            <button type="button" onClick={scrollToTop} className="inline-flex min-h-8 basis-full items-center gap-2 hover:underline sm:basis-auto">Lên đầu trang <ArrowUp size={14} aria-hidden="true" /></button>
+      <footer className="home-compact-footer px-6 py-5 font-['Tiger_Home_Body',sans-serif] md:px-10 md:py-7">
+        <div className="mx-auto max-w-[1080px]">
+          <div className="flex flex-wrap items-center gap-x-6">
+            <Link to="/" aria-label="Tiger 345 — Trang chủ" className="mr-auto inline-flex min-h-11 items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+              <img src="/tiger.svg" alt="" width="36" height="36" />
+              <span className="font-['Tiger_Home_Brand',serif] text-[23px] font-bold leading-none tracking-tight">Tiger 345<span className="text-[#ed7328]">.</span></span>
+            </Link>
+            <button type="button" onClick={scrollToTop} aria-label="Lên đầu trang"
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-sm text-xs whitespace-nowrap text-[#526071] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+              Lên đầu <ArrowUp size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-col border-t border-[#0b3477]/10 pt-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <a
+              href={`https://zalo.me/${AUTHOR_PHONE}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Thiết kế và phát triển bởi Minh Quân"
+              className="group inline-flex min-h-10 items-center gap-2 rounded-sm py-1 text-[10px] tracking-[0.02em] text-[#7c8190] transition-colors hover:text-[#234386] focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#ed7328]/70 transition-transform group-hover:scale-125" aria-hidden="true" />
+              <span>Thiết kế &amp; phát triển</span>
+              <span className="text-[#234386]/75">Minh Quân</span>
+            </a>
+            <p className="text-[11px] leading-5 text-[#626674] sm:order-first">© 2026 Tiger 345. Hẹn bạn một bữa ngon.</p>
           </div>
         </div>
-        <p className="mx-auto mt-4 max-w-[1080px] text-[10px] text-[#626674]">© 2026 Tiger 345. Hẹn bạn một bữa ngon.</p>
       </footer>
     );
   }

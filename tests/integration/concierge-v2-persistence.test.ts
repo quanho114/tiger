@@ -40,7 +40,10 @@ describe('V03 real PostgreSQL request path', () => {
     const schema = await pool.query("SELECT to_regclass('public.concierge_feedback_aggregates') AS name")
     if (!schema.rows[0].name) await pool.query(await readFile('supabase/migrations/20260922000002_concierge_feedback_aggregates.sql', 'utf8'))
   })
-  beforeEach(() => setConciergeFeatureFlagsForTesting({}))
+  beforeEach(async () => {
+    setConciergeFeatureFlagsForTesting({})
+    await pool.query('DELETE FROM public.rate_limit_buckets')
+  })
   afterAll(async () => {
     setConciergeFeatureFlagsForTesting(null)
     for (const id of ids) await backend.delete(id)

@@ -29,7 +29,7 @@ const mockVisitDetail = {
     table_id: 'tbl-01',
     table_code: 'B01',
     table_name: 'Bàn 01',
-    status: 'active' as const,
+    status: 'open' as const,
     capability_epoch: 1,
     opened_at: new Date(Date.now() - 3600000).toISOString(),
     closed_at: null,
@@ -129,7 +129,7 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
     })
   })
 
-  test('Admin views active visit, settles all orders atomically, and closes visit', async ({
+  test('Admin settles all orders and can close the visit once the orders are complete', async ({
     page,
   }) => {
     let visitDetailState = JSON.parse(JSON.stringify(mockVisitDetail))
@@ -165,16 +165,23 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
     // Intercept visit settle
     await page.route('**/functions/v1/admin-api/visits/visit-100/settle', async (route) => {
       settleCalls++
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().headers()['idempotency-key']).toBeTruthy()
       const postData = route.request().postDataJSON()
-      expect(postData.payment_method).toBe('bank_transfer')
-      expect(postData.expected_orders.length).toBe(2)
+      expect(postData).toMatchObject({
+        expected_version: 3,
+        method: 'bank_transfer',
+        expected_orders: [{ id: 'ord-01', version: 2 }, { id: 'ord-02', version: 2 }],
+      })
 
       // Update mock visit state to settled
       visitDetailState.orders.forEach((o: any) => {
         o.payment_status = 'paid'
         o.payment_method = 'bank_transfer'
         o.paid_at = new Date().toISOString()
+        o.version++
       })
+      visitDetailState.visit.version++
       visitDetailState.unpaid_summary.unpaid_orders_count = 0
       visitDetailState.unpaid_summary.unpaid_total_vnd = 0
       tableState.unpaid_orders_count = 0
@@ -199,6 +206,8 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
     // Intercept visit close
     await page.route('**/functions/v1/admin-api/visits/visit-100/close', async (route) => {
       closeCalls++
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({ expected_version: 4 })
       tableState.current_visit_id = null
       tableState.visit_opened_at = null
 
@@ -240,12 +249,130 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
     expect(settleCalls).toBe(1)
     await expect(page.getByText('Đã thanh toán toàn bộ 2 đơn hàng thành công!')).toBeVisible()
 
-    // 7. Close visit
-    await page.getByRole('button', { name: /Đóng phiên bàn/i }).click()
+    const closeVisit = page.getByRole('button', { name: /Đóng phiên bàn/i })
+    await expect(closeVisit).toBeDisabled()
+    await expect(page.getByRole('link', { name: 'TG-DINE-001' })).toHaveAttribute('href', '/admin/orders?orderId=ord-01')
+    await expect(page.getByText('Còn đơn chưa hoàn tất.', { exact: false })).toBeVisible()
+    expect(closeCalls).toBe(0)
+
+    // Kitchen completes the orders in another session before the cashier reopens the detail.
+    for (const order of visitDetailState.orders) order.status = 'completed'
+    visitDetailState.unpaid_summary.active_orders_count = 0
+    await page.getByRole('button', { name: 'Đóng chi tiết phiên bàn' }).click()
+    await page.getByRole('button', { name: /Chi tiết và thanh toán bàn Bàn 01/i }).click()
+    await closeVisit.click()
     expect(closeCalls).toBe(1)
 
     // 8. Modal closed and table now shows as available / ready for new visit
-    await expect(page.getByText('Bàn trống')).toBeVisible()
+    await expect(page.getByRole('article', { name: 'Bàn 01' }).getByText('Bàn trống', { exact: true })).toBeVisible()
+  })
+
+  test('Admin creates and edits a table, rotates its QR, and downloads the card', async ({ page }) => {
+    const tableId = '00000000-0000-4000-8000-000000000201'
+    let table = {
+      id: tableId,
+      code: 'SV06',
+      name: 'Bàn gia đình sân vườn phía sau',
+      seating_area_id: null,
+      area_name: null,
+      capacity: 6,
+      active: true,
+      version: 1,
+      current_visit_id: null,
+    }
+    let created = false
+    let editAttempts = 0
+    await page.route('**/functions/v1/admin-api/tables', async route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { data: { items: created ? [table] : [] } } })
+      }
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({
+        code: table.code,
+        name: table.name,
+        seating_area_id: null,
+        capacity: 6,
+        active: true,
+      })
+      created = true
+      return route.fulfill({
+        status: 201,
+        json: { data: { table, qr_token: 'fixture-first', qr_url: `${new URL(page.url()).origin}/table/fixture-first` } },
+      })
+    })
+    await page.route(`**/functions/v1/admin-api/tables/${tableId}`, async route => {
+      expect(route.request().method()).toBe('PATCH')
+      const body = route.request().postDataJSON()
+      expect(body.expected_version).toBe(table.version)
+      if (++editAttempts === 1) {
+        table = { ...table, name: 'Bàn được cập nhật từ tablet khác', version: 2 }
+        return route.fulfill({ status: 409, json: { error: { code: 'VERSION_CONFLICT', message: 'Bàn đã thay đổi' } } })
+      }
+      expect(body).toEqual({
+        code: 'SV06',
+        name: 'Bàn sân vườn 06',
+        seating_area_id: null,
+        capacity: 8,
+        active: false,
+        expected_version: 2,
+      })
+      table = { ...table, name: body.name, capacity: body.capacity, active: body.active, version: 3 }
+      return route.fulfill({ json: { data: table } })
+    })
+    await page.route(`**/functions/v1/admin-api/tables/${tableId}/qr`, async route => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({ expected_version: 3 })
+      table.version++
+      return route.fulfill({
+        json: { data: { table_id: table.id, qr_token: 'fixture-rotated', qr_url: `${new URL(page.url()).origin}/table/fixture-rotated` } },
+      })
+    })
+
+    await page.goto('/admin/tables')
+    await expect(page.getByText('Chưa có bàn.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Thêm bàn mới' }).click()
+    const create = page.getByRole('dialog', { name: 'Thêm bàn mới' })
+    await create.getByLabel(/Mã bàn/).fill('sv06')
+    await create.getByLabel(/Tên hiển thị/).fill(table.name)
+    await create.getByLabel('Sức chứa (khách)').fill('6')
+    await create.getByRole('button', { name: /Tạo bàn/ }).click()
+    const qr = page.getByRole('dialog', { name: /Mã QR \/ Liên kết gọi món/ })
+    await expect(qr.getByRole('img')).toBeVisible()
+    await expect(qr.getByRole('link')).toHaveAttribute('href', /\/table\/fixture-first$/)
+    await qr.getByRole('button', { name: 'Đóng' }).click()
+
+    const card = page.getByRole('article', { name: table.name })
+    await expect(card).toContainText('6 khách')
+    await card.getByRole('button', { name: 'Sửa bàn' }).click()
+    const edit = page.getByRole('dialog', { name: /Chỉnh sửa/ })
+    await edit.getByLabel(/Tên hiển thị/).fill('Bàn nháp')
+    const save = edit.getByRole('button', { name: 'Lưu thay đổi' })
+    await save.click()
+    await expect(edit.getByRole('alert')).toContainText('Thông tin bàn vừa thay đổi')
+    await expect(edit.getByLabel(/Tên hiển thị/)).toHaveValue('Bàn nháp')
+    await expect(save).toBeDisabled()
+    await edit.getByRole('button', { name: 'Tải thông tin mới' }).click()
+    await expect(edit.getByLabel(/Tên hiển thị/)).toHaveValue('Bàn được cập nhật từ tablet khác')
+    await edit.getByLabel(/Tên hiển thị/).fill('Bàn sân vườn 06')
+    await edit.getByLabel('Sức chứa (khách)').fill('8')
+    await edit.getByRole('checkbox', { name: 'Bàn đang hoạt động' }).uncheck()
+    await save.click()
+    await expect(edit).toHaveCount(0)
+    expect(editAttempts).toBe(2)
+
+    const inactive = page.getByRole('article', { name: 'Bàn sân vườn 06' })
+    await expect(inactive).toContainText('8 khách')
+    await expect(inactive.getByRole('button', { name: 'Mở bàn' })).toBeDisabled()
+    await inactive.getByRole('button', { name: 'Đổi mã QR' }).click()
+    await page.getByRole('button', { name: 'Xác nhận đổi mã' }).click()
+    await expect(qr.getByRole('link')).toHaveAttribute('href', /\/table\/fixture-rotated$/)
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      qr.getByRole('button', { name: 'Tải ảnh QR (PNG)' }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('QR-Ban-SV06.png')
+    await expect(qr.getByRole('button', { name: 'In thẻ bàn' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
   })
 
   test('Admin Order Detail Modal enforces paid cancellation guard and audit timeline', async ({
@@ -366,6 +493,7 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
       expect(postData.reason).toBe('Khách hủy đơn hoàn tiền')
 
       orderState.order.payment_status = 'refunded'
+      orderState.order.version++
       orderState.payment_events.push({
         id: 'pe-02',
         order_id: 'ord-deliv-01',
@@ -392,10 +520,31 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
 
     // Click "Hoàn tiền"
     await page.getByRole('button', { name: /Hoàn tiền/i }).click()
+    await page.getByRole('button', { name: /Xác nhận hoàn tiền/i }).click()
+    await expect(page.getByRole('alert')).toContainText('Lý do là bắt buộc')
     await page.getByPlaceholder(/Lý do hoàn tiền/i).fill('Khách hủy đơn hoàn tiền')
     await page.getByRole('button', { name: /Xác nhận hoàn tiền/i }).click()
 
     // Now cancellation button is enabled!
     await expect(cancelBtn).toBeEnabled()
+    await page.route('**/functions/v1/admin-api/orders/ord-deliv-01/transition', route => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({
+        target_status: 'cancelled',
+        expected_version: 4,
+        reason: 'Khách đổi lịch nhận món',
+      })
+      orderState.order.status = 'cancelled'
+      orderState.order.version++
+      return route.fulfill({ json: { data: orderState.order } })
+    })
+    await cancelBtn.click()
+    const cancellation = page.getByRole('dialog', { name: 'Hủy đơn hàng' })
+    await cancellation.getByRole('button', { name: 'Xác nhận' }).click()
+    await expect(cancellation.getByRole('alert')).toContainText('Nhập lý do')
+    await cancellation.getByLabel('Lý do').fill('Khách đổi lịch nhận món')
+    await cancellation.getByRole('button', { name: 'Xác nhận' }).click()
+    await expect(cancellation).toHaveCount(0)
+    await expect(page.getByText('Đơn hàng đã ở trạng thái kết thúc', { exact: false })).toBeVisible()
   })
 })

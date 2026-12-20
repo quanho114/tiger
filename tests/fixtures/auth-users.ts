@@ -142,14 +142,16 @@ export async function seedFixtureUsers(pool: pg.Pool): Promise<void> {
 
       if ('active' in user) {
         // Admin user
+        const adminRole = user.active ? 'owner' : 'staff'
         await client.query(
-          `INSERT INTO public.admin_profiles (user_id, display_name, active)
-           VALUES ($1, $2, $3)
+          `INSERT INTO public.admin_profiles (user_id, display_name, active, role)
+           VALUES ($1, $2, $3, $4)
            ON CONFLICT (user_id) DO UPDATE
            SET display_name = EXCLUDED.display_name,
                active = EXCLUDED.active,
+               role = EXCLUDED.role,
                updated_at = now()`,
-          [user.id, user.displayName, user.active]
+          [user.id, user.displayName, user.active, adminRole]
         )
       } else {
         // Customer user

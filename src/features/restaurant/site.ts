@@ -1,4 +1,5 @@
 import type { RestaurantSettings } from '@/features/catalog/types';
+import { sanitizeExternalHttpsUrl, sanitizePhoneHref } from '@/shared/lib/security';
 
 /**
  * Public display adapter for database-backed restaurant settings.
@@ -33,7 +34,6 @@ export function getSiteInfo(settings?: RestaurantSettings | null) {
   }
 
   const phone = settings.phone || '';
-  const phoneClean = phone.replace(/\s+/g, '');
   const restaurantHours = settings.business_hours.filter(hour => hour.service_type === 'restaurant' || hour.service_type === 'both');
   const weekdays = new Set(restaurantHours.map(hour => hour.weekday));
   const slots = new Set(restaurantHours.map(hour => `${hour.open_time.slice(0, 5)} – ${hour.close_time.slice(0, 5)}`));
@@ -43,13 +43,13 @@ export function getSiteInfo(settings?: RestaurantSettings | null) {
   return {
     name: settings.name || SITE.name,
     phoneDisplay: formatPhoneDisplay(phone),
-    phoneHref: phoneClean ? `tel:${phoneClean}` : '',
-    zalo: settings.zalo || '',
-    facebook: settings.facebook || '',
+    phoneHref: sanitizePhoneHref(phone),
+    zalo: sanitizeExternalHttpsUrl(settings.zalo),
+    facebook: sanitizeExternalHttpsUrl(settings.facebook),
     addressShort: settings.address || SITE.addressShort,
     addressFull: settings.address || SITE.addressFull,
     mapPlaceQuery: settings.address || '',
-    mapsUrl: settings.maps_url || '',
+    mapsUrl: sanitizeExternalHttpsUrl(settings.maps_url),
     hours,
     hoursNote: 'Lịch thường lệ; có thể có ngày nghỉ',
   };

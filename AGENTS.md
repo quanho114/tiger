@@ -8,6 +8,30 @@ Tiger345 is a Vietnamese restaurant web application built with:
 - **Backend / Services**: Supabase (PostgreSQL, Auth, Edge Functions).
 - **Testing**: Vitest (unit/component), Playwright (E2E), Node test runner (offline tooling tests).
 
+## Device support
+
+- Design Tiger345 for phones and tablets in portrait and landscape, including
+  small phones, foldables, iPads and Android tablets. Desktop and laptop
+  layouts are out of scope. Keep the site accessible on larger screens.
+- Adapt to the available viewport and aspect ratio. A wide viewport can be a
+  tablet in landscape. Preserve touch controls, safe areas and readable content
+  without relying on hover or a mouse.
+- For responsive UI changes, verify representative phone and tablet sizes in
+  both orientations, including rotation without reloading. Check for clipped
+  content, horizontal overflow and obscured actions.
+
+## Local API recovery
+
+- If the local frontend shows `503 name resolution failed` for
+  `/functions/v1/public-api/*`, the Supabase Edge Runtime container is usually
+  stopped while Kong and Postgres remain running.
+- Restart it with `bash scripts/start-local-edge-runtime.sh`. The script uses
+  local-only development values and contains no provider credentials. Verify
+  `public-api/menu` returns HTTP 200 before running browser smoke tests.
+- Do not add local runtime values to `.env` or commit credentials. If the
+  recovery script fails, report the container or Docker error instead of
+  replacing the API with fixture data.
+
 ---
 
 ## Code Ownership And Dependencies

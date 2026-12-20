@@ -25,7 +25,7 @@ export interface AuthState {
   adminProfile: AdminProfile | null
   isLoading: boolean
   error: string | null
-  signOut: () => Promise<void>
+  signOut: (scope?: 'local') => Promise<void>
   refreshSession: () => Promise<void>
 }
 

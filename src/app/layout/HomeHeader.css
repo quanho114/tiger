@@ -1,0 +1,59 @@
+header[data-home] {
+  padding-block: 9px;
+  background: var(--tet-paper);
+  font-family: 'Tiger Home Body', sans-serif;
+  color: var(--tet-ink);
+}
+
+header[data-home] > div {
+  padding-inline: max(14px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+}
+
+header[data-home] .site-brand { min-height: 44px; }
+header[data-home] .site-brand > div > span:first-child {
+  font-family: 'Tiger Home Brand', serif;
+  color: var(--tet-ink);
+}
+
+header[data-home] .site-brand span span,
+header[data-home] .site-brand > div > span:last-child { color: #9a581e; }
+header[data-home] .site-actions button:not([role]),
+header[data-home] nav a[aria-current='page'],
+header[data-home] nav a:hover { color: var(--tet-ink); }
+header[data-home] nav > span { background: var(--tet-ink); }
+header[data-home] .site-actions button:not([role]) { min-width: 44px; min-height: 44px; }
+header[data-home] .site-header-booking {
+  border: 1px solid #d7ab70;
+  background: #fff6e6;
+  box-shadow: none;
+  padding-block: 0;
+  font-weight: 600;
+}
+header[data-home] .site-header-booking:active { background: #f8e5c7; }
+header[data-home] .site-header-booking svg { width: 16px; height: 16px; }
+header[data-home] .site-header-motto { display: none; }
+header[data-home] .site-table > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+header[data-home] button:focus-visible { outline: 2px solid var(--tet-ink); outline-offset: 2px; }
+
+@media (max-width: 767px) {
+  header[data-home] .site-actions { gap: 4px; }
+  header[data-home] .site-table { max-width: 24vw; overflow: hidden; }
+  header[data-home] .site-brand[data-at-table] > div { display: none; }
+}
+@media (max-width: 379px) {
+  header[data-home] .site-brand { gap: 4px; }
+}
+@media (min-width: 768px) {
+  header[data-home] { padding-block: 14px; }
+  header[data-home] > div { padding-inline: clamp(20px, 3vw, 40px); }
+  header[data-home] nav { gap: clamp(16px, 3vw, 40px); }
+  header[data-home] nav a { white-space: nowrap; padding-block: 12px; }
+  header[data-home] .site-header-booking { order: 3; margin-left: 8px; padding-inline: 16px; }
+  header[data-home] .site-table { max-width: 100px; margin-right: 4px; }
+}
+@media (min-width: 768px) and (max-width: 930px) {
+  header[data-home] .site-brand > div > span:first-child { font-size: 20px; }
+  header[data-home] .site-brand > div > span:last-child { font-size: 8px; }
+  header[data-home] .site-brand[data-at-table] > div { display: none; }
+  header[data-home] nav a { font-size: 13px; }
+}

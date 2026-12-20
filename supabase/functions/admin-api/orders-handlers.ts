@@ -1,8 +1,19 @@
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import {
+  escapeIlikePattern,
+  jsonResponse,
+  parseJsonBody,
+  parseSafeOffset,
+  STRICT_UUID_PATTERN,
+} from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
 import { sha256 } from '../_shared/crypto.ts'
 import { handleDbError } from './db-errors.ts'
 import type { RouteContext } from './context.ts'
+
+const ORDER_TRANSITION_RE = new RegExp(`^/orders/(${STRICT_UUID_PATTERN})/transition$`)
+const ORDER_NOTE_RE = new RegExp(`^/orders/(${STRICT_UUID_PATTERN})/note$`)
+const ORDER_PAYMENT_RE = new RegExp(`^/orders/(${STRICT_UUID_PATTERN})/payment$`)
+const ORDER_ID_RE = new RegExp(`^/orders/(${STRICT_UUID_PATTERN})$`)
 
 export async function handleOrdersRoutes({
   req,
@@ -23,7 +34,7 @@ export async function handleOrdersRoutes({
     const date = url.searchParams.get('date')
     const search = url.searchParams.get('search')?.trim()
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100)
-    const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0)
+    const offset = parseSafeOffset(url.searchParams.get('offset'))
 
     const whereClauses: string[] = []
     const values: unknown[] = []
@@ -40,16 +51,19 @@ export async function handleOrdersRoutes({
       values.push(status)
     }
     if (date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+        throw AppError.validation('Tham số date phải theo định dạng YYYY-MM-DD')
+      }
       whereClauses.push(
         `(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = $${paramIdx++}::date`
       )
-      values.push(date)
+      values.push(date.trim())
     }
     if (search) {
       whereClauses.push(
-        `(o.code ILIKE $${paramIdx} OR o.customer_phone ILIKE $${paramIdx} OR o.customer_name ILIKE $${paramIdx})`
+        `(o.code ILIKE $${paramIdx} ESCAPE '\\' OR o.customer_phone ILIKE $${paramIdx} ESCAPE '\\' OR o.customer_name ILIKE $${paramIdx} ESCAPE '\\')`
       )
-      values.push(`%${search}%`)
+      values.push(`%${escapeIlikePattern(search)}%`)
       paramIdx++
     }
 
@@ -139,7 +153,7 @@ export async function handleOrdersRoutes({
   }
 
   // Dynamic routing for /orders/:id sub-paths
-  const ordersTransitionMatch = path.match(/^\/orders\/([0-9a-fA-F-]+)\/transition$/)
+  const ordersTransitionMatch = path.match(ORDER_TRANSITION_RE)
   if (ordersTransitionMatch && req.method === 'POST') {
     const orderId = ordersTransitionMatch[1]
     const body = await parseJsonBody<{
@@ -164,7 +178,7 @@ export async function handleOrdersRoutes({
     }
   }
 
-  const ordersNoteMatch = path.match(/^\/orders\/([0-9a-fA-F-]+)\/note$/)
+  const ordersNoteMatch = path.match(ORDER_NOTE_RE)
   if (ordersNoteMatch && req.method === 'PATCH') {
     const orderId = ordersNoteMatch[1]
     const body = await parseJsonBody<{
@@ -172,8 +186,11 @@ export async function handleOrdersRoutes({
       internal_note: string
     }>(req)
 
-    if (typeof body.expected_version !== 'number' || body.internal_note === undefined) {
+    if (typeof body.expected_version !== 'number' || typeof body.internal_note !== 'string') {
       throw AppError.validation('expected_version và internal_note là bắt buộc')
+    }
+    if (body.internal_note.length > 2000) {
+      throw AppError.validation('Ghi chú nội bộ không được vượt quá 2000 ký tự')
     }
 
     try {
@@ -188,7 +205,7 @@ export async function handleOrdersRoutes({
     }
   }
 
-  const ordersPaymentMatch = path.match(/^\/orders\/([0-9a-fA-F-]+)\/payment$/)
+  const ordersPaymentMatch = path.match(ORDER_PAYMENT_RE)
   if (ordersPaymentMatch && req.method === 'POST') {
     const orderId = ordersPaymentMatch[1]
     const body = await parseJsonBody<{
@@ -240,7 +257,7 @@ export async function handleOrdersRoutes({
     }
   }
 
-  const ordersIdMatch = path.match(/^\/orders\/([0-9a-fA-F-]+)$/)
+  const ordersIdMatch = path.match(ORDER_ID_RE)
   if (ordersIdMatch && req.method === 'GET') {
     const orderId = ordersIdMatch[1]
 

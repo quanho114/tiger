@@ -4,6 +4,7 @@
  * Data schemas: ConciergeV2SessionMutableState, ConciergeV2SessionConstraints
  * User verbatim instruction: "ủa sao tên món lạ z ko giống tui đưa á" / "update các món thật này vào, gỡ các món fake ở menu ra đi bạn"
  */
+import { readEnv } from '../environment.ts'
 import { assertConciergeHealthy, recordConciergeDependencyFailure } from './health.ts'
 import { withConciergeTurnLease } from './turn-lease.ts'
 import { aggregateBehavioralMemory } from './behavioral-memory.ts'
@@ -176,7 +177,7 @@ async function processTurn(
     }
     if (request.action?.type !== 'feedback_proposal') {
       if (request.message) await assertConciergeHealthy(pool)
-      const memoryRepo = actor.authenticated_user_id && request.message && understandTurn(request.message, Boolean(record.pending_items?.length)).intent === 'food' && process.env.CONCIERGE_MEMORY_DISABLED !== 'true'
+      const memoryRepo = actor.authenticated_user_id && request.message && understandTurn(request.message, Boolean(record.pending_items?.length)).intent === 'food' && readEnv('CONCIERGE_MEMORY_DISABLED') !== 'true'
         ? createConciergeV2MemoryRepository(pool, { role: 'customer', userId: actor.authenticated_user_id }) : undefined
       const memorySettings = await memoryRepo?.getSettings().catch(() => undefined)
       if (memoryRepo && memorySettings?.enabled && !record.transcript.length) {

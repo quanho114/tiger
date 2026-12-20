@@ -22,6 +22,8 @@ interface OperationsHoursSectionProps {
   settings: AdminRestaurantSettings | null
   businessHours: AdminBusinessHour[]
   businessClosures: AdminBusinessClosure[]
+  hoursUnavailable: boolean
+  closuresUnavailable: boolean
   onReload: () => Promise<void>
   onNotify: (text: string, type: 'success' | 'error') => void
 }
@@ -40,9 +42,14 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   settings,
   businessHours,
   businessClosures,
+  hoursUnavailable,
+  closuresUnavailable,
   onReload,
   onNotify,
 }) => {
+  const [draftVersion, setDraftVersion] = useState(settings?.version)
+  const [versionConflict, setVersionConflict] = useState(false)
+
   // Settings Form State
   const [acceptingOrders, setAcceptingOrders] = useState<boolean>(settings?.accepting_orders ?? true)
   const [acceptingDineIn, setAcceptingDineIn] = useState<boolean>(settings?.accepting_dine_in_orders ?? true)
@@ -83,14 +90,17 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   const [newClosureService, setNewClosureService] = useState<'restaurant' | 'delivery' | 'reservation' | 'all'>('all')
   const [newClosureReason, setNewClosureReason] = useState<string>('Bảo trì cơ sở vật chất')
 
+  const saving = isSavingSettings || isSavingHours || isSavingClosures
+  const canSave = draftVersion !== undefined && !versionConflict && !saving
+
   // Save General Settings (with OCC locking)
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault()
-    if (!settings) return
+    if (!canSave) return
 
     setIsSavingSettings(true)
     try {
-      await adminApi.patch('/settings', {
+      const { data } = await adminApi.patch<AdminRestaurantSettings>('/settings', {
         accepting_orders: acceptingOrders,
         accepting_dine_in_orders: acceptingDineIn,
         accepting_delivery_orders: acceptingDelivery,
@@ -106,14 +116,15 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
         facebook: restaurantFacebook.trim(),
         address: restaurantAddress.trim(),
         maps_url: restaurantMapsUrl.trim(),
-        expected_version: settings.version,
+        expected_version: draftVersion,
       })
-      onNotify('Cập nhật cấu hình hoạt động thành công!', 'success')
+      setDraftVersion(data.version)
+      onNotify('Đã lưu cấu hình hoạt động.', 'success')
       await onReload()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        onNotify('Xung đột phiên bản cài đặt nhà hàng. Vui lòng thử lại!', 'error')
-        await onReload()
+        setVersionConflict(true)
+        onNotify('Cài đặt đã thay đổi. Bấm Làm mới để lấy phiên bản mới trước khi lưu.', 'error')
       } else {
         onNotify(err instanceof Error ? err.message : 'Lỗi khi lưu cài đặt', 'error')
       }
@@ -125,7 +136,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   // Business Hours Management
   const handleAddHourRow = () => {
     if (newHourOpen >= newHourClose) {
-      alert('Giờ mở cửa phải trước giờ đóng cửa')
+      onNotify('Giờ mở cửa phải trước giờ đóng cửa.', 'error')
       return
     }
 
@@ -133,11 +144,11 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
       (h) =>
         h.weekday === newHourWeekday &&
         h.service_type === newHourService &&
-        h.open_time === newHourOpen &&
-        h.close_time === newHourClose
+        h.open_time.slice(0, 5) === newHourOpen &&
+        h.close_time.slice(0, 5) === newHourClose
     )
     if (exists) {
-      alert('Khung giờ này đã có trong danh sách!')
+      onNotify('Khung giờ này đã có trong danh sách.', 'error')
       return
     }
 
@@ -158,24 +169,26 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   }
 
   const handleSaveHours = async () => {
-    if (!settings) return
+    if (!canSave || hoursUnavailable) return
     setIsSavingHours(true)
     try {
-      await adminApi.put('/settings/hours', {
+      const { data } = await adminApi.put<{ new_settings_version: number }>('/settings/hours', {
         hours: localHours.map((h) => ({
           weekday: h.weekday,
           service_type: h.service_type,
           open_time: h.open_time,
           close_time: h.close_time,
+          active: h.active,
         })),
-        expected_settings_version: settings.version,
+        expected_settings_version: draftVersion,
       })
-      onNotify('Đã lưu toàn bộ khung giờ hoạt động nguyên tử!', 'success')
+      setDraftVersion(data.new_settings_version)
+      onNotify('Đã lưu giờ phục vụ.', 'success')
       await onReload()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        onNotify('Xung đột phiên bản cấu hình khi cập nhật lịch. Đang tải lại...', 'error')
-        await onReload()
+        setVersionConflict(true)
+        onNotify('Giờ phục vụ đã thay đổi. Bấm Làm mới để lấy lịch mới trước khi lưu.', 'error')
       } else {
         onNotify(err instanceof Error ? err.message : 'Lỗi cập nhật lịch hoạt động', 'error')
       }
@@ -187,7 +200,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   // Business Closures Management
   const handleAddClosureRow = () => {
     if (!newClosureDate) {
-      alert('Vui lòng chọn ngày đóng cửa')
+      onNotify('Vui lòng chọn ngày đóng cửa.', 'error')
       return
     }
 
@@ -195,7 +208,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
       (c) => c.date === newClosureDate && c.service_type === newClosureService
     )
     if (exists) {
-      alert('Lịch đóng cửa cho ngày và dịch vụ này đã tồn tại!')
+      onNotify('Lịch đóng cửa cho ngày và dịch vụ này đã tồn tại.', 'error')
       return
     }
 
@@ -215,23 +228,24 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   }
 
   const handleSaveClosures = async () => {
-    if (!settings) return
+    if (!canSave || closuresUnavailable) return
     setIsSavingClosures(true)
     try {
-      await adminApi.put('/settings/closures', {
+      const { data } = await adminApi.put<{ new_settings_version: number }>('/settings/closures', {
         closures: localClosures.map((c) => ({
           date: c.date,
           service_type: c.service_type,
           reason: c.reason,
         })),
-        expected_settings_version: settings.version,
+        expected_settings_version: draftVersion,
       })
-      onNotify('Đã lưu danh sách ngày đóng cửa nguyên tử!', 'success')
+      setDraftVersion(data.new_settings_version)
+      onNotify('Đã lưu ngày nghỉ.', 'success')
       await onReload()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        onNotify('Xung đột phiên bản cấu hình khi cập nhật ngày nghỉ. Đang tải lại...', 'error')
-        await onReload()
+        setVersionConflict(true)
+        onNotify('Ngày nghỉ đã thay đổi. Bấm Làm mới để lấy lịch mới trước khi lưu.', 'error')
       } else {
         onNotify(err instanceof Error ? err.message : 'Lỗi cập nhật ngày nghỉ', 'error')
       }
@@ -243,7 +257,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
   return (
     <div className="space-y-6">
       {/* General Operations Configuration */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-5">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-5">
         <div className="border-b border-slate-100 pb-3 flex items-center space-x-2">
           <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-600">
             <Sliders className="w-4 h-4" />
@@ -260,7 +274,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
 
         <form onSubmit={handleSaveSettings} className="space-y-5">
           {/* Main Switches */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -317,10 +331,10 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           {/* Delivery & Reservation Parameters */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="min-delivery" className="block font-semibold text-slate-700 mb-1">
                 Đơn hàng ship tối thiểu (VNĐ)
               </label>
-              <input
+              <input id="min-delivery"
                 type="number"
                 min={0}
                 step={10000}
@@ -400,9 +414,9 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           {/* Restaurant Contact Details */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Số điện thoại hotline</label>
-              <input
-                type="text"
+              <label htmlFor="restaurant-phone" className="block font-semibold text-slate-700 mb-1">Số điện thoại hotline</label>
+              <input id="restaurant-phone"
+                type="tel"
                 value={restaurantPhone}
                 onChange={(e) => setRestaurantPhone(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
@@ -410,8 +424,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Link Zalo hỗ trợ</label>
-              <input
+              <label htmlFor="restaurant-zalo" className="block font-semibold text-slate-700 mb-1">Link Zalo hỗ trợ</label>
+              <input id="restaurant-zalo"
                 type="text"
                 value={restaurantZalo}
                 onChange={(e) => setRestaurantZalo(e.target.value)}
@@ -420,8 +434,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Link Fanpage Facebook</label>
-              <input
+              <label htmlFor="restaurant-facebook" className="block font-semibold text-slate-700 mb-1">Link Fanpage Facebook</label>
+              <input id="restaurant-facebook"
                 type="text"
                 value={restaurantFacebook}
                 onChange={(e) => setRestaurantFacebook(e.target.value)}
@@ -430,8 +444,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-700 mb-1">Địa chỉ hiển thị</label>
-              <input
+              <label htmlFor="restaurant-address" className="block font-semibold text-slate-700 mb-1">Địa chỉ hiển thị</label>
+              <input id="restaurant-address"
                 type="text"
                 value={restaurantAddress}
                 onChange={(e) => setRestaurantAddress(e.target.value)}
@@ -440,8 +454,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Google Maps URL</label>
-              <input
+              <label htmlFor="restaurant-maps" className="block font-semibold text-slate-700 mb-1">Google Maps URL</label>
+              <input id="restaurant-maps"
                 type="text"
                 value={restaurantMapsUrl}
                 onChange={(e) => setRestaurantMapsUrl(e.target.value)}
@@ -453,7 +467,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              disabled={isSavingSettings}
+              disabled={!canSave}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
               {isSavingSettings ? (
@@ -468,7 +482,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
       </div>
 
       {/* Business Hours Configuration */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-4">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div className="flex items-center space-x-2">
@@ -486,7 +500,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           <button
             type="button"
             onClick={handleSaveHours}
-            disabled={isSavingHours}
+            disabled={!canSave || hoursUnavailable}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-2xs transition self-start sm:self-auto flex items-center gap-1.5 cursor-pointer"
           >
             {isSavingHours ? (
@@ -499,10 +513,10 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
         </div>
 
         {/* Add Row Controls */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Thứ trong tuần</label>
-            <select
+            <label htmlFor="hour-day" className="block text-[11px] font-medium text-slate-600 mb-1">Thứ trong tuần</label>
+            <select id="hour-day"
               value={newHourWeekday}
               onChange={(e) => setNewHourWeekday(Number(e.target.value))}
               className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
@@ -516,8 +530,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Dịch vụ</label>
-            <select
+            <label htmlFor="hour-service" className="block text-[11px] font-medium text-slate-600 mb-1">Dịch vụ</label>
+            <select id="hour-service"
               value={newHourService}
               onChange={(e) =>
                 setNewHourService(e.target.value as 'restaurant' | 'delivery' | 'reservation')
@@ -531,8 +545,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Giờ mở cửa</label>
-            <input
+            <label htmlFor="hour-open" className="block text-[11px] font-medium text-slate-600 mb-1">Giờ mở cửa</label>
+            <input id="hour-open"
               type="time"
               value={newHourOpen}
               onChange={(e) => setNewHourOpen(e.target.value)}
@@ -541,8 +555,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Giờ đóng cửa</label>
-            <input
+            <label htmlFor="hour-close" className="block text-[11px] font-medium text-slate-600 mb-1">Giờ đóng cửa</label>
+            <input id="hour-close"
               type="time"
               value={newHourClose}
               onChange={(e) => setNewHourClose(e.target.value)}
@@ -550,7 +564,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
             />
           </div>
 
-          <div className="col-span-2 sm:col-span-1 flex items-end">
+          <div className="col-span-2 sm:col-span-4 flex items-end">
             <button
               type="button"
               onClick={handleAddHourRow}
@@ -563,7 +577,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
         </div>
 
         {/* Existing Hours List */}
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="overflow-x-auto border border-slate-200 rounded-xl" tabIndex={0} role="region" aria-label="Danh sách lịch phục vụ">
           <table className="w-full text-left text-xs">
             <thead className="text-slate-500 bg-slate-50 border-b border-slate-200 font-semibold">
               <tr>
@@ -631,7 +645,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
       </div>
 
       {/* Business Closures Configuration */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-4">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div className="flex items-center space-x-2">
@@ -649,7 +663,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           <button
             type="button"
             onClick={handleSaveClosures}
-            disabled={isSavingClosures}
+            disabled={!canSave || closuresUnavailable}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-2xs transition self-start sm:self-auto flex items-center gap-1.5 cursor-pointer"
           >
             {isSavingClosures ? (
@@ -664,8 +678,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
         {/* Add Closure Controls */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Ngày đóng cửa</label>
-            <input
+            <label htmlFor="closure-date" className="block text-[11px] font-medium text-slate-600 mb-1">Ngày đóng cửa</label>
+            <input id="closure-date"
               type="date"
               value={newClosureDate}
               onChange={(e) => setNewClosureDate(e.target.value)}
@@ -674,8 +688,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Dịch vụ tạm ngưng</label>
-            <select
+            <label htmlFor="closure-service" className="block text-[11px] font-medium text-slate-600 mb-1">Dịch vụ tạm ngưng</label>
+            <select id="closure-service"
               value={newClosureService}
               onChange={(e) =>
                 setNewClosureService(e.target.value as 'restaurant' | 'delivery' | 'reservation' | 'all')
@@ -690,8 +704,8 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Lý do nghỉ</label>
-            <input
+            <label htmlFor="closure-reason" className="block text-[11px] font-medium text-slate-600 mb-1">Lý do nghỉ</label>
+            <input id="closure-reason"
               type="text"
               placeholder="VD: Nghỉ Tết Nguyên Đán"
               value={newClosureReason}
@@ -713,7 +727,7 @@ export const OperationsHoursSection: FC<OperationsHoursSectionProps> = ({
         </div>
 
         {/* Existing Closures List */}
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="overflow-x-auto border border-slate-200 rounded-xl" tabIndex={0} role="region" aria-label="Danh sách ngày nghỉ">
           <table className="w-full text-left text-xs">
             <thead className="text-slate-500 bg-slate-50 border-b border-slate-200 font-semibold">
               <tr>

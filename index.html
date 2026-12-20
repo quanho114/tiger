@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="vi" class="scroll-smooth">
+<html lang="vi" class="scroll-smooth"
+  data-desktop-query="(min-width: 1024px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse))">
 
 <head>
   <meta charset="UTF-8" />
@@ -8,6 +9,273 @@
   <title>Tiger 345 · Bếp Ẩm Thực Đương Đại & Giao Tận Nơi</title>
   <meta name="description"
     content="Thưởng thức ẩm thực Việt Nam đương đại trong không gian ấm áp, nghệ thuật. Đặt bàn nhanh và đặt món giao tận nơi giữ trọn hương vị." />
+  <style>
+    html[data-tet-home] {
+      background: #fbf9f6;
+      scrollbar-gutter: stable;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    html[data-tet-home] body {
+      background: transparent;
+    }
+
+    #tet-startup,
+    .tet-mai {
+      display: none;
+    }
+
+    html[data-tet-startup="showing"] {
+      background: #9d2b28;
+      overflow: hidden;
+    }
+
+    html[data-tet-home="preparing"] #root,
+    html[data-tet-startup="showing"] #root {
+      visibility: hidden;
+    }
+
+    html[data-tet-startup] #tet-startup {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      overflow: hidden;
+      z-index: 2147483647;
+      display: block;
+      background: #9d2b28;
+    }
+
+    #tet-startup img {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 62% 40%;
+      visibility: hidden;
+    }
+
+    /* Limit side cropping on tall phones and blend the illustration into the button area. */
+    @media (max-aspect-ratio: 1/2) {
+      html[data-tet-startup] #tet-startup {
+        background: linear-gradient(#a72e29 70%, #751c1c);
+      }
+
+      #tet-startup img {
+        box-sizing: border-box;
+        padding-bottom: calc(100dvh - 198vw);
+        mask-image: linear-gradient(black 177vw, transparent 198vw);
+      }
+    }
+
+    /* The wide illustration keeps the greeting and children in the center. */
+    @media (min-aspect-ratio: 3/5) {
+      #tet-startup img {
+        object-position: center;
+      }
+    }
+
+    #tet-startup picture[data-decoded] img {
+      visibility: visible;
+    }
+
+    #tet-startup::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: max(16%, 112px);
+      background: linear-gradient(transparent, #5f121553 65%, #47101288);
+      pointer-events: none;
+    }
+
+    #tet-continue {
+      position: absolute;
+      z-index: 1;
+      inset-inline: 0;
+      bottom: max(24px, env(safe-area-inset-bottom));
+      width: max-content;
+      min-height: 50px;
+      margin-inline: auto;
+      padding: 0 29px;
+      border: 1px solid #e4b363;
+      border-radius: 999px;
+      background: linear-gradient(#fff9e8, #ffe8b9);
+      color: #801e20;
+      box-shadow: inset 0 1px #fffdf2, 0 4px 12px #4e110e55;
+      font: 700 16px/1.2 system-ui, sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #tet-continue::after {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-left: 12px;
+      border: solid currentColor;
+      border-width: 2px 2px 0 0;
+      transform: translateY(-1px) rotate(45deg);
+    }
+
+    #tet-continue:focus-visible {
+      outline: 2px solid #9d461e;
+      outline-offset: -2px;
+    }
+
+    @media (min-width: 600px) and (min-height: 600px) {
+      #tet-continue {
+        min-height: 56px;
+        padding-inline: 36px;
+        font-size: 18px;
+        bottom: max(3dvh, env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (min-aspect-ratio: 6/5) {
+      #tet-continue {
+        inset-inline: auto max(8vw, env(safe-area-inset-right));
+        bottom: 44%;
+      }
+    }
+
+    #tet-continue:active {
+      background: #ffdfa1;
+      box-shadow: 0 2px 6px #4e110e44;
+    }
+
+    html[data-tet-startup="closing"] {
+      --tet-reveal-duration: 350ms;
+    }
+
+    html[data-tet-startup="closing"] #tet-startup {
+      pointer-events: none;
+      animation: tet-startup-fade var(--tet-reveal-duration) ease-in-out both;
+    }
+
+    @keyframes tet-startup-fade {
+      to { opacity: 0; transform: scale(1.015); }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      #tet-startup picture[data-decoded] img {
+        animation: tet-welcome-image-in 180ms ease-out both;
+      }
+
+      @keyframes tet-welcome-image-in {
+        from { opacity: 0; }
+      }
+
+      #tet-startup picture[data-decoded] + .tet-mai {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        margin-inline: auto;
+        pointer-events: none;
+        animation: tet-mai-breeze 13s ease-in-out infinite alternate;
+      }
+
+      .tet-mai i {
+        position: absolute;
+        top: -40px;
+        width: var(--size);
+        aspect-ratio: 1;
+        animation:
+          tet-mai-fall var(--fall) linear infinite,
+          tet-mai-glide var(--glide) ease-in-out infinite;
+        animation-delay: var(--delay);
+      }
+
+      /* The top row contains two blossoms, the bottom row two loose petals. */
+      .tet-mai i::before {
+        content: "";
+        display: block;
+        height: 100%;
+        background: url("/images/hero/tet-mai.webp") var(--sprite) / 200% 200% no-repeat;
+        animation:
+          tet-mai-flutter var(--glide) ease-in-out infinite,
+          tet-mai-turn var(--turn) ease-in-out infinite alternate;
+        animation-delay: var(--delay);
+      }
+
+      .tet-mai .blossom {
+        --drift: 11px;
+        --tilt: 22deg;
+        --dip: 4px;
+        --spin: 46deg;
+      }
+
+      .tet-mai i:nth-child(1) { left: 7%;  --size: 32px; --sprite: 0 0;       --fall: 10s;   --delay: -2s;   --glide: 4.8s; --turn: 3.1s; }
+      .tet-mai i:nth-child(2) { left: 15%; --size: 23px; --sprite: 100% 100%; --fall: 9s;    --delay: -6.1s; --glide: 3.3s; --turn: 2.2s; }
+      .tet-mai i:nth-child(3) { left: 27%; --size: 17px; --sprite: 0 100%;    --fall: 12s;   --delay: -5.2s; --glide: 3.9s; --turn: 2.9s; }
+      .tet-mai i:nth-child(4) { left: 48%; --size: 18px; --sprite: 100% 100%; --fall: 10.5s; --delay: -1.4s; --glide: 2.9s; --turn: 1.9s; }
+      .tet-mai i:nth-child(5) { left: 65%; --size: 14px; --sprite: 0 100%;    --fall: 14s;   --delay: -11s;  --glide: 4.1s; --turn: 2.6s; }
+      .tet-mai i:nth-child(6) { left: 84%; --size: 37px; --sprite: 100% 0;    --fall: 9.4s;  --delay: -6.6s; --glide: 5.3s; --turn: 3.6s; }
+      .tet-mai i:nth-child(7) { left: 86%; --size: 19px; --sprite: 0 100%;    --fall: 8.8s;  --delay: -3s;   --glide: 3.6s; --turn: 2.5s; }
+
+      /* A shared gust moves the whole group, while each petal glides independently. */
+      @keyframes tet-mai-breeze {
+        0%, 64% { transform: translateX(0); }
+        19% { transform: translateX(9px); }
+        44% { transform: translateX(-15px); }
+        76% { transform: translateX(-5px); }
+        100% { transform: translateX(12px); }
+      }
+
+      @keyframes tet-mai-fall {
+        0% { translate: 0 0; opacity: 0; }
+        11%, 79% { opacity: .96; }
+        100% { translate: 0 100dvh; opacity: 0; }
+      }
+
+      @keyframes tet-mai-glide {
+        0%, 100% { transform: translateX(calc(-1 * var(--drift, 28px))); }
+        44% { transform: translateX(var(--drift, 28px)); }
+      }
+
+      /* A petal catches air broadside and drops faster as it tips on edge. */
+      @keyframes tet-mai-flutter {
+        0%, 44%, 100% { transform: rotateX(0deg); }
+        11%, 58% { translate: 0 calc(-1 * var(--dip, 10px)); }
+        21%, 68% { transform: rotateX(var(--tilt, 72deg)); }
+        31%, 78% { translate: 0 var(--dip, 10px); }
+      }
+
+      @keyframes tet-mai-turn {
+        from { rotate: -32deg; }
+        to { rotate: var(--spin, 125deg); }
+      }
+
+      #tet-continue:not([hidden]) {
+        animation: tet-continue-in 320ms ease-out;
+        transition: scale 150ms ease-out;
+      }
+
+      #tet-continue:active,
+      html[data-tet-startup="closing"] #tet-continue { scale: .96; }
+
+      @keyframes tet-continue-in {
+        from {
+          opacity: 0;
+          transform: translateY(5px);
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html[data-tet-startup="closing"] #tet-startup {
+        animation: none;
+        opacity: 0;
+      }
+    }
+  </style>
+  <script src="/tet-startup.js" blocking="render"></script>
   <!-- Google Fonts: Be Vietnam Pro (UI/body 400+600), Noto Serif (headlines 700+800), Dancing Script (accents 500+600), Fraunces (Tiger 345 wordmark only) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,6 +285,12 @@
 </head>
 
 <body class="bg-[#fbf9f6] text-[#000000] antialiased selection:bg-[#ffc400] selection:text-[#234386]">
+  <div id="tet-startup" role="dialog" aria-modal="true" aria-label="Chúc mừng năm mới">
+    <div class="tet-mai" aria-hidden="true">
+      <i class="blossom"></i><i></i><i></i><i></i><i></i><i class="blossom"></i><i></i>
+    </div>
+    <button id="tet-continue" type="button" hidden>Tiếp tục</button>
+  </div>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

@@ -1,6 +1,6 @@
 import { useState, type FC } from 'react'
 import { useSearchParams, Link, Navigate } from 'react-router-dom'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, ArrowRight, Clock, Heart, MapPin, Phone, ShoppingBag, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './useAuth'
 import { safeReturnTo, getAuthRedirectUrl, savePendingReturnTo } from './auth-helpers'
@@ -36,18 +36,19 @@ export const LoginPage: FC = () => {
         options: {
           redirectTo: redirectUrl,
           queryParams: {
-            access_type: 'offline',
-            prompt: 'consent',
+            // Let Google show the account picker without asking for consent on
+            // every login. Tiger only needs an identity session here.
+            prompt: 'select_account',
           },
         },
       })
 
       if (error) {
         // Explicit honest reporting if Google OAuth is not configured on local Supabase
+        const normalizedError = error.message.toLowerCase()
         if (
-          error.message.includes('not enabled') ||
-          error.message.includes('Provider') ||
-          error.message.includes('unsupported')
+          normalizedError.includes('not enabled') ||
+          (normalizedError.includes('provider') && normalizedError.includes('unsupported'))
         ) {
           throw new Error(
             'Phương thức Google OAuth chưa được kích hoạt trong môi trường này. Vui lòng thử lại sau.'
@@ -67,22 +68,22 @@ export const LoginPage: FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] flex flex-col px-4 pt-20 md:pt-36 pb-12 sm:px-6 lg:px-8 font-body">
-      <div className="mx-auto md:my-auto w-full sm:max-w-md">
+    <div className="min-h-screen bg-[#fbf9f6] flex flex-col px-4 pt-20 md:pt-32 pb-24 md:pb-16 sm:px-6 lg:px-8 font-body">
+      <div className="mx-auto md:my-auto w-full sm:max-w-md space-y-6">
         {/* Logo & Brand Header */}
         <div className="text-left md:text-center">
           <Link
             to="/"
-            className="hidden md:inline-flex items-center gap-2.5 group cursor-pointer focus:outline-none"
+            className="inline-flex items-center gap-2.5 group cursor-pointer focus:outline-none mb-4 md:mb-0"
             aria-label="Tiger 345 - Về trang chủ"
           >
             <img
               src="/tiger.svg"
               alt="Logo Tiger 345"
-              className="w-12 h-12 rounded-full object-contain shadow-xs group-hover:scale-105 transition-transform"
+              className="w-11 h-11 md:w-12 md:h-12 rounded-full object-contain shadow-xs group-hover:scale-105 transition-transform"
             />
             <div className="text-left">
-              <span className="font-['Fraunces',serif] font-bold text-2xl tracking-tight text-[#234386] leading-none block">
+              <span className="font-['Fraunces',serif] font-bold text-xl md:text-2xl tracking-tight text-[#234386] leading-none block">
                 Tiger 345<span className="text-[#ed7328]">.</span>
               </span>
               <span className="text-[10px] tracking-[0.2em] font-semibold uppercase text-[#ed7328] block mt-0.5">
@@ -91,7 +92,7 @@ export const LoginPage: FC = () => {
             </div>
           </Link>
 
-          <h1 className="md:mt-6 text-2xl font-semibold font-body md:font-['Fraunces',serif] text-[#234386] tracking-tight">
+          <h1 className="md:mt-5 text-2xl md:text-[28px] font-semibold font-['Fraunces',serif] text-[#234386] tracking-tight">
             Tài khoản của bạn
           </h1>
           <p className="mt-2 text-sm text-slate-600 max-w-sm md:mx-auto leading-relaxed">
@@ -100,7 +101,7 @@ export const LoginPage: FC = () => {
         </div>
 
         {/* Main Card */}
-        <div className="mt-7 bg-white py-6 px-5 border border-slate-200 rounded-2xl shadow-sm sm:px-8 md:py-8">
+        <div className="bg-white py-6 px-5 border border-[#d2b68c]/45 rounded-2xl shadow-sm sm:px-8 md:py-7">
           {/* Error Message */}
           {errorMessage && (
             <div
@@ -118,6 +119,7 @@ export const LoginPage: FC = () => {
               type="button"
               onClick={handleGoogleLogin}
               disabled={isGoogleLoading}
+              aria-busy={isGoogleLoading}
               className="w-full flex items-center justify-center gap-3 py-3 px-4 border border-slate-300 rounded-xl shadow-2xs bg-white hover:bg-stone-50 text-sm font-semibold text-black/80 transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
@@ -140,6 +142,102 @@ export const LoginPage: FC = () => {
               </svg>
               <span>{isGoogleLoading ? 'Đang kết nối Google...' : 'Đăng nhập với Google'}</span>
             </button>
+
+            <div className="pt-3 border-t border-stone-100 flex items-center justify-center gap-1.5 text-[11.5px] text-slate-500">
+              <ShieldCheck size={14} className="text-[#4f6958] shrink-0" />
+              <span>Xác thực bảo mật qua Google · Không lộ mật khẩu</span>
+            </div>
+
+          </div>
+        </div>
+
+        {/* Public restaurant details remain available before authentication. */}
+        <section
+          aria-labelledby="login-restaurant-info-title"
+          className="rounded-2xl border border-[#d2b68c]/45 bg-gradient-to-br from-[#fffdf9] to-[#fff7e9] p-5 shadow-xs"
+        >
+          <div className="mb-4">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#a25a00]">
+              Tiger 345
+            </p>
+            <h2 id="login-restaurant-info-title" className="mt-1 text-base font-bold text-slate-900">
+              Thông tin nhà hàng
+            </h2>
+          </div>
+          <div className="grid gap-3">
+            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400">Giờ mở cửa</p>
+                <p className="mt-0.5 text-xs font-semibold text-slate-700">10:00 – 22:30</p>
+                <p className="text-[11px] text-slate-500">Thứ 2 – Chủ Nhật</p>
+              </div>
+            </div>
+            <Link
+              to="/location"
+              className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 transition-colors hover:bg-white"
+            >
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400">Địa chỉ</p>
+                <p className="mt-0.5 text-xs font-semibold leading-5 text-slate-700">
+                  17 Đường Số 1, Vĩnh An
+                </p>
+                <p className="text-[11px] text-slate-500">Vĩnh Cửu, Đồng Nai</p>
+              </div>
+            </Link>
+            <a
+              href="tel:0902809929"
+              className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 transition-colors hover:bg-white"
+            >
+              <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400">Hotline</p>
+                <p className="mt-0.5 text-xs font-semibold text-slate-700">090 280 99 29</p>
+                <p className="text-[11px] text-slate-500">Gọi để được hỗ trợ</p>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        {/* Member Benefits & Instant Guest Shortcuts */}
+        <div className="bg-white/80 border border-[#d2b68c]/35 rounded-2xl p-5 space-y-3.5">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#234386]/75">
+            Quyền lợi thành viên Tiger 345
+          </p>
+          <ul className="space-y-2.5 text-xs text-slate-700">
+            <li className="flex items-start gap-2.5">
+              <span className="w-6 h-6 rounded-lg bg-[#ed7328]/12 text-[#ed7328] flex items-center justify-center shrink-0 mt-0.5">
+                <ShoppingBag size={13} />
+              </span>
+              <span>Theo dõi trạng thái bếp chế biến &amp; đặt lại món quen chỉ với 1 chạm.</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="w-6 h-6 rounded-lg bg-[#234386]/10 text-[#234386] flex items-center justify-center shrink-0 mt-0.5">
+                <MapPin size={13} />
+              </span>
+              <span>Lưu sẵn sổ địa chỉ Vĩnh An &amp; khu vực lân cận để tính phí giao tự động.</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="w-6 h-6 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
+                <Heart size={13} />
+              </span>
+              <span>Lưu danh sách món yêu thích và quản lý lịch hẹn đặt bàn gia đình.</span>
+            </li>
+          </ul>
+
+          <div className="pt-3 border-t border-[#d2b68c]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-500">Chưa cần đăng nhập vẫn gọi món được ngay:</span>
+            <div className="flex items-center gap-3 font-semibold">
+              <Link to="/menu" className="text-[#234386] hover:text-[#ed7328] inline-flex items-center gap-1 transition-colors">
+                <span>Xem thực đơn</span>
+                <ArrowRight size={13} />
+              </Link>
+              <Link to="/reservation" className="text-[#ed7328] hover:text-[#234386] inline-flex items-center gap-1 transition-colors">
+                <span>Đặt bàn</span>
+                <ArrowRight size={13} />
+              </Link>
+            </div>
           </div>
         </div>
       </div>

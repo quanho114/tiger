@@ -49,6 +49,21 @@ export function safeReturnTo(
 
   // Parse path without query or hash for prefix validation
   const pathOnly = trimmed.split('?')[0].split('#')[0]
+  try {
+    const decodedPath = decodeURIComponent(pathOnly)
+    if (
+      decodedPath.startsWith('//') ||
+      decodedPath.startsWith('/\\') ||
+      decodedPath.includes('\\') ||
+      decodedPath.includes('..') ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001F\u007F]/.test(decodedPath)
+    ) {
+      return fallback
+    }
+  } catch {
+    return fallback
+  }
 
   const ALLOWED_EXACT_OR_PREFIXES = [
     '/',
@@ -71,6 +86,15 @@ export function safeReturnTo(
   }
 
   return trimmed
+}
+
+export function safeAdminReturnTo(rawReturnTo: string | null | undefined): string {
+  const candidate = safeReturnTo(rawReturnTo, '/admin')
+  const pathOnly = candidate.split('?')[0].split('#')[0]
+  if (pathOnly === '/admin' || pathOnly.startsWith('/admin/')) {
+    return candidate
+  }
+  return '/admin'
 }
 
 /**

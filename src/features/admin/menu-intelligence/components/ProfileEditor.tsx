@@ -6,44 +6,55 @@ import {
   ALLERGEN_TYPES,
   MEAL_ROLES,
   TASTE_TAGS,
+  type AcceptDraftResult,
   type AllergenStatus,
   type AllergenType,
   type MealRole,
   type ProfileDetail,
+  type ProfileDetailItem,
 } from '../types'
 import { saveAllergens, saveServing, saveTaste, verifyAllergens } from '../api'
 
 interface Props {
   dishes: AdminMenuItem[]
   detail: ProfileDetail
+  appliedDraft: AcceptDraftResult | null
   onSaved: () => Promise<void>
   notify: (text: string, type: 'success' | 'error') => void
 }
 
 const inputClass =
-  'w-full rounded-lg border border-[#e2e3e3] bg-white px-3 py-2 text-sm text-[#171a17] outline-none focus:border-[#2b2e2c]'
+  'min-h-11 w-full rounded-lg border border-[#e2e3e3] bg-white px-3 py-2 text-base text-[#171a17] outline-none focus:border-[#2b2e2c] sm:text-sm'
 const labelClass = 'block text-xs font-semibold text-[#5c5e5c] mb-1'
 const sectionClass = 'rounded-xl border border-[#e2e3e3] bg-white p-4'
 const sectionTitleClass = 'text-sm font-bold text-[#171a17] mb-3'
 const buttonPrimary =
-  'rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-50'
+  'min-h-11 rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-50'
 
-export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
-  const { item } = detail
-  const [serving, setServing] = useState({
+function servingFields(item: ProfileDetailItem) {
+  return {
     meal_role: item.serving.mealRole ?? ('' as '' | MealRole),
     people_min: item.serving.peopleMin?.toString() ?? '',
     people_max: item.serving.peopleMax?.toString() ?? '',
     serving_unit: item.serving.unit ?? '',
     serving_description: item.serving.description ?? '',
-  })
-  const [taste, setTaste] = useState({
+  }
+}
+
+function tasteFields(item: ProfileDetailItem) {
+  return {
     spice_level: item.taste.spiceLevel?.toString() ?? '',
     richness_level: item.taste.richnessLevel?.toString() ?? '',
     tags: [...item.taste.tags],
     pairingId: '',
-  })
-  const [dietaryText, setDietaryText] = useState('')
+  }
+}
+
+export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }: Props) {
+  const { item } = detail
+  const [serving, setServing] = useState(() => servingFields(item))
+  const [taste, setTaste] = useState(() => tasteFields(item))
+  const [dietaryText, setDietaryText] = useState(() => item.dietaryTags?.join(', ') ?? '')
   const [pairingIds, setPairingIds] = useState<string[]>([...detail.item.pairingItemIds])
   const [allergens, setAllergens] = useState<Partial<Record<AllergenType, AllergenStatus>>>({
     ...item.allergens.states,
@@ -51,6 +62,17 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
   const [kitchenNotes, setKitchenNotes] = useState(item.allergens.kitchenNotes)
   const [verifyNotes, setVerifyNotes] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [lastAppliedDraft, setLastAppliedDraft] = useState(appliedDraft)
+
+  if (appliedDraft !== lastAppliedDraft) {
+    setLastAppliedDraft(appliedDraft)
+    if (appliedDraft?.appliedServing) setServing(servingFields(item))
+    if (appliedDraft?.appliedTaste) {
+      setTaste(tasteFields(item))
+      setDietaryText(item.dietaryTags?.join(', ') ?? '')
+      setPairingIds(item.pairingItemIds)
+    }
+  }
 
   const toggleTag = (tag: string) => {
     setTaste((prev) => ({
@@ -79,8 +101,8 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
         })
       } else if (kind === 'taste') {
         await saveTaste(item.id, {
-          ...(taste.spice_level !== '' ? { spice_level: Number(taste.spice_level) } : {}),
-          ...(taste.richness_level !== '' ? { richness_level: Number(taste.richness_level) } : {}),
+          spice_level: taste.spice_level === '' ? null : Number(taste.spice_level),
+          richness_level: taste.richness_level === '' ? null : Number(taste.richness_level),
           taste_tags: taste.tags,
           dietary_tags: dietaryText
             .split(',')
@@ -231,7 +253,7 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
               type="button"
               aria-pressed={taste.tags.includes(tag)}
               onClick={() => toggleTag(tag)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+              className={`min-h-11 rounded-full px-3 py-1 text-xs font-semibold border ${
                 taste.tags.includes(tag)
                   ? 'bg-[#2b2e2c] text-white border-[#2b2e2c]'
                   : 'bg-white text-[#5c5e5c] border-[#e2e3e3]'
@@ -269,7 +291,7 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
             </select>
             <button
               type="button"
-              className="rounded-lg border border-[#e2e3e3] px-3 text-sm font-semibold"
+              className="min-h-11 rounded-lg border border-[#e2e3e3] px-3 text-sm font-semibold"
               disabled={!taste.pairingId || pairingIds.includes(taste.pairingId)}
               onClick={() => {
                 if (taste.pairingId) setPairingIds([...pairingIds, taste.pairingId])
@@ -283,10 +305,10 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
             <ul className="mt-2 space-y-1">
               {pairingIds.map((id) => (
                 <li key={id} className="flex items-center justify-between text-sm">
-                  <span>{dishes.find((d) => d.id === id)?.name ?? id}</span>
+                  <span>{dishes.find((d) => d.id === id)?.name ?? 'Món không còn trên thực đơn'}</span>
                   <button
                     type="button"
-                    className="text-xs font-semibold text-red-700"
+                    className="min-h-11 min-w-11 text-xs font-semibold text-red-700"
                     onClick={() => setPairingIds(pairingIds.filter((p) => p !== id))}
                   >
                     Gỡ
@@ -319,7 +341,7 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
               <span className="text-sm">{label}</span>
               <select
                 aria-label={`Dị ứng ${label}`}
-                className="w-40 rounded-lg border border-[#e2e3e3] bg-white px-2 py-1.5 text-sm"
+                className="min-h-11 w-40 max-w-[60%] rounded-lg border border-[#e2e3e3] bg-white px-2 py-1.5 text-base sm:text-sm"
                 value={allergens[value] ?? 'unknown'}
                 onChange={(e) =>
                   setAllergens({ ...allergens, [value]: e.target.value as AllergenStatus })
@@ -362,7 +384,7 @@ export function ProfileEditor({ dishes, detail, onSaved, notify }: Props) {
           />
           <button
             type="button"
-            className="mt-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+            className="mt-2 min-h-11 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
             disabled={isSaving}
             onClick={() => void verify()}
           >

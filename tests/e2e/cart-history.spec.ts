@@ -4,7 +4,7 @@ test('Back twice with the cart open restores menu scrolling', async ({ page }) =
   await page.goto('/menu')
   await page.getByRole('button', { name: 'Tiger 345 — Trang chủ' }).click()
   await expect(page).toHaveURL('/')
-  await page.locator('#home').getByRole('button', { name: 'Xem thực đơn' }).click()
+  await page.getByRole('region', { name: 'Tết sum vầy ở Tiger 345' }).getByRole('link', { name: 'Xem thực đơn', exact: true }).click()
   await expect(page).toHaveURL('/menu')
   await page.getByRole('button', { name: 'Xem giỏ hàng giao tận nơi', exact: true }).click()
   await expect(page.getByTestId('cart-drawer-backdrop')).toBeVisible()

@@ -4,14 +4,29 @@ import { createServer } from 'node:http'
 import { after, test } from 'node:test'
 import { benchmarkEndpoint, runBenchmark, scenarios } from '../../scripts/concierge-quality-benchmark.mjs'
 
+// The offline model composes its answer from the tool result, as the real
+// adapter must. Keep the scenario assertions independent of this fixture.
+function syntheticReply(prompt, result) {
+  if (result?.status === 'known' && result.answer) return result.answer
+  if (result?.status === 'unavailable' || result?.status === 'unknown') return 'Mình chưa thể kiểm tra thông tin này.'
+  if (result?.candidates?.length === 0) return 'Chưa tìm được món phù hợp.'
+  if (prompt.includes('sign-in is required')) return 'Bạn cần đăng nhập để xem thông tin này.'
+  return 'Chào bạn'
+}
+
+const offlineModel = {
+  orchestrateTurn: async (message, _history, { bounded }) => ({
+    reply_text: syntheticReply(message, bounded.exchanges.at(-1)?.result),
+    tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  }),
+}
+
 test('dry-run scenarios cover grounded and no-tool paths without network', async () => {
-  const report = await runBenchmark({ llm: { orchestrateTurn: async () => ({ reply_text: 'Chào bạn', tool_calls: [],
-    tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) } })
+  const report = await runBenchmark({ llm: offlineModel })
   assert.equal(report.summary.passed, scenarios.length)
   assert.equal(report.summary.provider_requests, 0)
   assert.ok(report.results.every(result => result.passed))
-  const selected = await runBenchmark({ llm: { orchestrateTurn: async () => ({ reply_text: 'Chào bạn', tool_calls: [],
-    tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) }, caseIds: ['group-budget'] })
+  const selected = await runBenchmark({ llm: offlineModel, caseIds: ['group-budget'] })
   assert.deepEqual(selected.results.map(result => result.id), ['group-budget'])
 })
 
@@ -34,9 +49,13 @@ const server = createServer(async (request, response) => {
   assert.equal(request.method, 'POST')
   let body = ''
   for await (const chunk of request) body += chunk.toString()
-  assert.equal(JSON.parse(body).stream, false)
+  const { messages, stream } = JSON.parse(body)
+  assert.equal(stream, false)
+  const prompt = messages.findLast(message => message.role === 'user').content
+  const tool = messages.findLast(message => message.role === 'tool')
+  const content = syntheticReply(prompt, tool && JSON.parse(tool.content))
   response.setHeader('Content-Type', 'application/json')
-  response.end(JSON.stringify({ choices: [{ message: { content: 'Chào bạn', tool_calls: [] } }],
+  response.end(JSON.stringify({ choices: [{ message: { content, tool_calls: [] } }],
     usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 } }))
 })
 after(() => server.close())

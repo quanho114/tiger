@@ -2,10 +2,8 @@ import { useState, useId, type FC, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Clock,
-  Users,
   Phone,
   ArrowRight,
-  HeartHandshake,
   ShieldCheck,
   Sparkles,
   AlertCircle,
@@ -39,6 +37,7 @@ export const ReservationPage: FC = () => {
   const [guestCount, setGuestCount] = useState(Number.isInteger(prefillGuests) && prefillGuests >= 1 && prefillGuests <= 30 ? String(prefillGuests) : '4');
   const [seatingAreaId, setSeatingAreaId] = useState<string>('');
   const [note, setNote] = useState(initialNote);
+  const [formStep, setFormStep] = useState(1);
 
   const [receipt, setReceipt] = useState<ReservationReceipt | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -123,6 +122,31 @@ export const ReservationPage: FC = () => {
     }
   };
 
+  const handleStepNext = (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    const trimmedName = fullName.trim();
+    if (formStep === 1) {
+      if (!trimmedName) {
+        setValidationError('Vui lòng nhập họ và tên của quý khách.');
+        return;
+      }
+      const phoneValidation = validatePhoneNumber(phone);
+      if (!phoneValidation.isValid) {
+        setValidationError(phoneValidation.error || 'Số điện thoại liên hệ không hợp lệ.');
+        return;
+      }
+    }
+    if (formStep === 2) {
+      const dateTimeValidation = validateReservationDateTime(date, timeSlot);
+      if (!dateTimeValidation.isValid) {
+        setValidationError(dateTimeValidation.error || 'Thời gian đặt bàn không hợp lệ.');
+        return;
+      }
+    }
+    setFormStep(step => Math.min(3, step + 1));
+  };
+
   const handleReset = () => {
     setReceipt(null);
     setValidationError(null);
@@ -156,10 +180,10 @@ export const ReservationPage: FC = () => {
         {/* ========================================================================= */}
         {/* MAIN SPLIT COMPOSITION: EDITORIAL LEFT + INTERACTIVE FORM RIGHT */}
         {/* ========================================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-start">
 
           {/* Left Column: Atmospheric Dining Photo & Practical Info */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="order-2 lg:order-1 lg:col-span-5 space-y-6">
 
             {/* Visual Photo Card */}
             <div className="relative rounded-[28px] sm:rounded-[36px] overflow-hidden shadow-xl border border-[#d2b68c]/35 aspect-[4/3] sm:aspect-[16/11] lg:aspect-[4/5] bg-[#234386]/10">
@@ -226,28 +250,11 @@ export const ReservationPage: FC = () => {
               </div>
             </div>
 
-            {/* Trust Badges */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs text-[#000000]/75">
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-[#d2b68c]/30 flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#234386]/10 text-[#234386] flex items-center justify-center shrink-0">
-                  <Users size={16} />
-                </div>
-                <span>Phù hợp cặp đôi, nhóm bạn & gia đình</span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-[#d2b68c]/30 flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#ed7328]/15 text-[#ed7328] flex items-center justify-center shrink-0">
-                  <HeartHandshake size={16} />
-                </div>
-                <span>Tư vấn thực đơn & trang trí sự kiện nhỏ</span>
-              </div>
-            </div>
-
           </div>
 
           {/* Right Column: Interactive Booking Form */}
-          <div className="lg:col-span-7">
-            <div className="bg-white rounded-[28px] sm:rounded-[36px] border border-[#d2b68c]/35 shadow-xl p-6 sm:p-10">
+          <div className="order-1 lg:order-2 lg:col-span-7">
+            <div className="bg-[#fffdf9] rounded-[22px] border border-[#d2b68c]/45 shadow-[0_16px_45px_rgba(35,67,134,0.08)] p-5 sm:p-9">
 
               {receipt ? (
                 /* Honest Receipt & Pending Status Display */
@@ -331,7 +338,7 @@ export const ReservationPage: FC = () => {
                 </div>
               ) : (
                 /* Interactive Booking Form */
-                <form onSubmit={handleSubmit} className="space-y-6">
+                <form onSubmit={formStep === 3 ? handleSubmit : handleStepNext} className="space-y-5">
                   <div>
                     <h3 className="font-['Noto_Serif',serif] text-2xl font-bold text-[#234386]">
                       Thông tin đặt bàn
@@ -339,6 +346,18 @@ export const ReservationPage: FC = () => {
                     <p className="text-xs sm:text-sm text-[#000000]/60 mt-1">
                       Vui lòng cung cấp thông tin để chúng tôi phục vụ chu đáo nhất.
                     </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#526071]">
+                    {['Thông tin', 'Thời gian', 'Ghi chú'].map((label, index) => (
+                      <div key={label} className="flex flex-1 items-center gap-2">
+                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${formStep >= index + 1 ? 'bg-[#234386] text-white' : 'bg-transparent text-[#526071] border border-[#d2b68c]/60'}`}>
+                          {index + 1}
+                        </span>
+                        <span className={formStep === index + 1 ? 'text-[#234386]' : ''}>{label}</span>
+                        {index < 2 && <span className="h-px flex-1 bg-[#d2b68c]/35" />}
+                      </div>
+                    ))}
                   </div>
 
                   {validationError && (
@@ -355,7 +374,7 @@ export const ReservationPage: FC = () => {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className={formStep === 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
                     <Field label="Họ và tên quý khách" required>
                       <input
                         type="text"
@@ -379,7 +398,7 @@ export const ReservationPage: FC = () => {
                     </Field>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className={formStep === 2 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
                     <Field label="Ngày dùng bữa" required>
                       <input
                         type="date"
@@ -405,6 +424,7 @@ export const ReservationPage: FC = () => {
                     </Field>
                   </div>
 
+                  <div className={formStep === 2 ? 'space-y-5' : 'hidden'}>
                   {/* Seating Preference Selector */}
                   <Field label="Khu vực ngồi ưu tiên">
                     <select
@@ -444,8 +464,10 @@ export const ReservationPage: FC = () => {
                       ))}
                     </div>
                   </div>
+                  </div>
 
                   {/* Special Requests */}
+                  <div className={formStep === 3 ? 'space-y-5' : 'hidden'}>
                   <Field label="Ghi chú hoặc mong muốn đặc biệt (món ăn ưa thích, dịp kỷ niệm, dị ứng...)">
                     <textarea
                       rows={3}
@@ -455,12 +477,15 @@ export const ReservationPage: FC = () => {
                       className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
                     />
                   </Field>
+                  </div>
 
                   {/* Submit Button */}
+                  <div className="flex gap-3">
+                  {formStep > 1 && <button type="button" onClick={() => setFormStep(step => step - 1)} className="flex-1 rounded-full border border-[#d2b68c] py-4 text-sm font-semibold text-[#234386]">Quay lại</button>}
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full py-4 rounded-full bg-[#ed7328] hover:bg-[#d86218] text-white font-semibold text-sm sm:text-base shadow-lg active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    className="flex-1 w-full py-3.5 rounded-xl bg-[#234386] hover:bg-[#1b356b] text-white font-semibold text-sm shadow-[0_8px_18px_rgba(35,67,134,0.18)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     {isSubmitting ? (
                       <>
@@ -469,11 +494,12 @@ export const ReservationPage: FC = () => {
                       </>
                     ) : (
                       <>
-                        <span>Gửi yêu cầu đặt bàn</span>
+                        <span>{formStep === 3 ? 'Gửi yêu cầu đặt bàn' : 'Tiếp tục'}</span>
                         <ArrowRight size={17} />
                       </>
                     )}
                   </button>
+                  </div>
 
                   <div className="flex items-center justify-center gap-1.5 text-xs text-[#000000]/55 pt-1">
                     <ShieldCheck size={14} className="text-[#3d5a45]" />

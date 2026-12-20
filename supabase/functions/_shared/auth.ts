@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type pg from 'pg'
 import { AppError } from './errors.ts'
-import type { AuthActor } from './types.ts'
+import type { AdminRole, AuthActor } from './types.ts'
 
 function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers.get('authorization')
@@ -187,9 +187,9 @@ export async function requireAdmin(
     throw AppError.authRequired('Phiên đăng nhập quản trị không hợp lệ hoặc đã hết hạn')
   }
 
-  // Check admin_profiles table
+  // Check admin_profiles table (including RBAC role)
   const adminRes = await pool.query(
-    `SELECT display_name, active
+    `SELECT display_name, active, role
      FROM public.admin_profiles
      WHERE user_id = $1`,
     [data.user.id]
@@ -201,10 +201,27 @@ export async function requireAdmin(
     )
   }
 
+  const rawRole = adminRes.rows[0].role
+  const adminRole: AdminRole =
+    rawRole === 'owner' || rawRole === 'manager' || rawRole === 'staff' ? rawRole : 'staff'
+
   return {
     role: 'admin',
     userId: data.user.id,
     email: data.user.email,
     displayName: adminRes.rows[0].display_name,
+    adminRole,
+  }
+}
+
+/**
+ * Enforces admin RBAC role hierarchy on privileged admin routes.
+ */
+export function requireAdminRole(
+  actor: AuthActor,
+  allowedRoles: readonly AdminRole[]
+): void {
+  if (actor.role !== 'admin' || !actor.adminRole || !allowedRoles.includes(actor.adminRole)) {
+    throw AppError.forbidden('Tài khoản quản trị không đủ quyền thực hiện thao tác này')
   }
 }

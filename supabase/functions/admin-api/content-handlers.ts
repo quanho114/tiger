@@ -7,10 +7,71 @@
 import { Buffer } from 'node:buffer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type pg from 'pg'
-import { jsonResponse, parseJsonBody } from '../_shared/request.ts'
+import {
+  escapeIlikePattern,
+  jsonResponse,
+  parseJsonBody,
+  parseSafeOffset,
+  readBoundedBytes,
+  STRICT_UUID_PATTERN,
+} from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
+import { requireAdminRole } from '../_shared/auth.ts'
+import { decryptSecret, encryptSecret } from '../_shared/crypto.ts'
 import { assertPublicProviderDestination, localProviderBaseUrl, validateProviderBaseUrl } from '../_shared/concierge/provider-url.ts'
 import type { AuthActor } from '../_shared/types.ts'
+
+const MAX_MEDIA_RAW_BYTES = 5 * 1024 * 1024
+const MAX_MEDIA_MULTIPART_BYTES = 5 * 1024 * 1024 + 256 * 1024
+
+function validateOptionalExternalHttpsUrl(raw: string, fieldLabel: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (trimmed.length > 500) {
+    throw AppError.validation(`${fieldLabel} vượt quá 500 ký tự`)
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      throw AppError.validation(`${fieldLabel} phải là liên kết HTTPS hợp lệ`)
+    }
+    return trimmed
+  } catch (err) {
+    if (err instanceof AppError) throw err
+    throw AppError.validation(`${fieldLabel} phải là liên kết HTTPS hợp lệ`)
+  }
+}
+
+function validateOptionalImagePath(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null
+  const trimmed = String(raw).trim()
+  if (!trimmed) return null
+  if (trimmed.length > 500) {
+    throw AppError.validation('Đường dẫn ảnh vượt quá 500 ký tự')
+  }
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.includes('\\') || trimmed.includes('..')) {
+      throw AppError.validation('Đường dẫn ảnh nội bộ không hợp lệ')
+    }
+    return trimmed
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.username || parsed.password) {
+      throw AppError.validation('Đường dẫn ảnh không hợp lệ')
+    }
+    if (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' &&
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'))
+    ) {
+      return trimmed
+    }
+  } catch {
+    // Fall through to validation error
+  }
+  throw AppError.validation('Đường dẫn ảnh chỉ chấp nhận HTTPS hoặc đường dẫn nội bộ hợp lệ')
+}
 
 export function slugify(text: string): string {
   const normalized = text
@@ -70,6 +131,15 @@ export async function handleContentRoutes(
   supabaseAdmin: SupabaseClient,
   requestId: string
 ): Promise<Response | null> {
+  // Catalog, restaurant settings, business hours, storage, and delivery-zone
+  // mutations change customer-facing or operational data. Staff may continue
+  // to use order/table workflows, but these configuration writes require the
+  // manager/owner boundary. The LLM routes below retain their stricter owner
+  // checks.
+  if (req.method !== 'GET') {
+    requireAdminRole(actor, ['owner', 'manager'])
+  }
+
   const url = new URL(req.url)
 
   // --------------------------------------------------------------------------
@@ -139,7 +209,7 @@ export async function handleContentRoutes(
   }
 
   // PATCH /categories/:id - Update category with OCC
-  const categoryIdMatch = path.match(/^\/categories\/([0-9a-fA-F-]{36})$/)
+  const categoryIdMatch = path.match(new RegExp(`^/categories/(${STRICT_UUID_PATTERN})$`))
   if (categoryIdMatch && req.method === 'PATCH') {
     const categoryId = categoryIdMatch[1]
     const body = await parseJsonBody<{
@@ -319,7 +389,7 @@ export async function handleContentRoutes(
     const published = url.searchParams.get('published')
     const available = url.searchParams.get('available')
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 200)
-    const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0)
+    const offset = parseSafeOffset(url.searchParams.get('offset'))
 
     const conditions: string[] = []
     const values: unknown[] = []
@@ -329,8 +399,8 @@ export async function handleContentRoutes(
       conditions.push(`m.category_id = $${values.length}`)
     }
     if (search) {
-      values.push(`%${search}%`)
-      conditions.push(`(m.name ILIKE $${values.length} OR m.description ILIKE $${values.length})`)
+      values.push(`%${escapeIlikePattern(search)}%`)
+      conditions.push(`(m.name ILIKE $${values.length} ESCAPE '\\' OR m.description ILIKE $${values.length} ESCAPE '\\')`)
     }
     if (published !== null && published !== undefined && published !== '') {
       values.push(published === 'true')
@@ -368,6 +438,8 @@ export async function handleContentRoutes(
         items: listRes.rows.map((r) => ({
           ...r,
           price_vnd: Number(r.price_vnd),
+          price_min: r.price_min != null ? Number(r.price_min) : null,
+          price_max: r.price_max != null ? Number(r.price_max) : null,
           version: Number(r.version),
         })),
         total,
@@ -380,7 +452,7 @@ export async function handleContentRoutes(
   }
 
   // GET /menu-items/:id - Single item
-  const menuItemIdMatch = path.match(/^\/menu-items\/([0-9a-fA-F-]{36})$/)
+  const menuItemIdMatch = path.match(new RegExp(`^/menu-items/(${STRICT_UUID_PATTERN})$`))
   if (menuItemIdMatch && req.method === 'GET') {
     const itemId = menuItemIdMatch[1]
     const res = await pool.query(
@@ -398,6 +470,8 @@ export async function handleContentRoutes(
       {
         ...r,
         price_vnd: Number(r.price_vnd),
+        price_min: r.price_min != null ? Number(r.price_min) : null,
+        price_max: r.price_max != null ? Number(r.price_max) : null,
         version: Number(r.version),
       },
       requestId,
@@ -438,7 +512,30 @@ export async function handleContentRoutes(
 
     const categoryId = typeof body.category_id === 'string' ? body.category_id.trim() : ''
     const name = typeof body.name === 'string' ? body.name.trim() : ''
-    const priceVnd = typeof body.price_vnd === 'number' ? body.price_vnd : Number(body.price_vnd)
+    const pricingMode = body.pricing_mode || 'fixed'
+    const rawPriceMin = body.price_min != null ? Number(body.price_min) : null
+    const rawPriceMax = body.price_max != null ? Number(body.price_max) : null
+    if (pricingMode === 'range') {
+      if (
+        rawPriceMin === null ||
+        rawPriceMax === null ||
+        !Number.isSafeInteger(rawPriceMin) ||
+        !Number.isSafeInteger(rawPriceMax) ||
+        rawPriceMin < 0 ||
+        rawPriceMax < rawPriceMin ||
+        rawPriceMax > 1_000_000_000
+      ) {
+        throw AppError.validation('Món theo khung giá cần nhập giá tối thiểu và tối đa hợp lệ')
+      }
+    }
+    const priceVnd =
+      pricingMode === 'range' && rawPriceMin !== null
+        ? rawPriceMin
+        : pricingMode === 'market' && body.price_vnd === undefined
+          ? 0
+          : typeof body.price_vnd === 'number'
+            ? body.price_vnd
+            : Number(body.price_vnd)
 
     if (!categoryId) {
       throw AppError.validation('category_id là bắt buộc')
@@ -455,6 +552,7 @@ export async function handleContentRoutes(
     if (!allowDineIn && !allowDelivery) {
       throw AppError.validation('Món ăn phải bật ít nhất một phương thức phục vụ (tại quán hoặc giao hàng)')
     }
+    const imagePath = validateOptionalImagePath(body.image_path)
 
     let slug = typeof body.slug === 'string' ? body.slug.trim() : slugify(name)
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
@@ -497,12 +595,12 @@ export async function handleContentRoutes(
           slug,
           body.description || '',
           priceVnd,
-          body.pricing_mode || 'fixed',
-          body.price_min !== undefined ? body.price_min : null,
-          body.price_max !== undefined ? body.price_max : null,
+          pricingMode,
+          pricingMode === 'range' ? rawPriceMin : null,
+          pricingMode === 'range' ? rawPriceMax : null,
           body.image_source || 'none',
           body.review_note || null,
-          body.image_path || null,
+          imagePath,
           body.published !== undefined ? Boolean(body.published) : true,
           body.available !== undefined ? Boolean(body.available) : true,
           allowDineIn,
@@ -528,7 +626,13 @@ export async function handleContentRoutes(
 
       await client.query('COMMIT')
       return jsonResponse(
-        { ...newItem, price_vnd: Number(newItem.price_vnd), version: Number(newItem.version) },
+        {
+          ...newItem,
+          price_vnd: Number(newItem.price_vnd),
+          price_min: newItem.price_min != null ? Number(newItem.price_min) : null,
+          price_max: newItem.price_max != null ? Number(newItem.price_max) : null,
+          version: Number(newItem.version),
+        },
         requestId,
         req,
         201,
@@ -560,21 +664,23 @@ export async function handleContentRoutes(
       }
       const current = curRes.rows[0]
 
-      let targetVersion = Number(current.version)
-      if (body.expected_version !== undefined && body.expected_version !== null) {
-        const expectedVersion = Number(body.expected_version)
-        if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
-          throw AppError.validation('expected_version phải là số nguyên dương', {
-            expected_version: ['Số nguyên dương'],
-          })
-        }
-        if (Number(current.version) !== expectedVersion) {
-          throw AppError.versionConflict(
-            `Món ăn đã bị thay đổi bởi người khác (hiện tại v${current.version}, yêu cầu v${expectedVersion})`
-          )
-        }
-        targetVersion = expectedVersion
+      if (body.expected_version === undefined || body.expected_version === null) {
+        throw AppError.validation('expected_version là bắt buộc để cập nhật món ăn', {
+          expected_version: ['Bắt buộc, số nguyên dương'],
+        })
       }
+      const expectedVersion = Number(body.expected_version)
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+        throw AppError.validation('expected_version phải là số nguyên dương', {
+          expected_version: ['Số nguyên dương'],
+        })
+      }
+      if (Number(current.version) !== expectedVersion) {
+        throw AppError.versionConflict(
+          `Món ăn đã bị thay đổi bởi người khác (hiện tại v${current.version}, yêu cầu v${expectedVersion})`
+        )
+      }
+      const targetVersion = expectedVersion
 
       const categoryId = body.category_id !== undefined ? String(body.category_id).trim() : current.category_id
       const name = body.name !== undefined ? String(body.name).trim() : current.name
@@ -601,10 +707,46 @@ export async function handleContentRoutes(
       }
 
       const pricingMode = body.pricing_mode !== undefined ? body.pricing_mode : current.pricing_mode
-      const priceMin = body.price_min !== undefined ? body.price_min : current.price_min
-      const priceMax = body.price_max !== undefined ? body.price_max : current.price_max
+      const priceMin =
+        pricingMode === 'range'
+          ? body.price_min !== undefined
+            ? body.price_min != null
+              ? Number(body.price_min)
+              : null
+            : current.price_min != null
+              ? Number(current.price_min)
+              : null
+          : null
+      const priceMax =
+        pricingMode === 'range'
+          ? body.price_max !== undefined
+            ? body.price_max != null
+              ? Number(body.price_max)
+              : null
+            : current.price_max != null
+              ? Number(current.price_max)
+              : null
+          : null
+      if (pricingMode === 'range') {
+        if (
+          priceMin === null ||
+          priceMax === null ||
+          !Number.isSafeInteger(priceMin) ||
+          !Number.isSafeInteger(priceMax) ||
+          priceMin < 0 ||
+          priceMax < priceMin ||
+          priceMax > 1_000_000_000
+        ) {
+          throw AppError.validation('Món theo khung giá cần nhập giá tối thiểu và tối đa hợp lệ')
+        }
+      }
+      const effectivePriceVnd = pricingMode === 'range' && priceMin !== null ? priceMin : priceVnd
       const imageSource = body.image_source !== undefined ? body.image_source : current.image_source
       const reviewNote = body.review_note !== undefined ? body.review_note : current.review_note
+      const imagePath =
+        body.image_path !== undefined
+          ? validateOptionalImagePath(body.image_path)
+          : current.image_path
 
       const updateRes = await client.query(
         `UPDATE public.menu_items
@@ -641,13 +783,13 @@ export async function handleContentRoutes(
           name,
           slug,
           body.description !== undefined ? String(body.description) : current.description,
-          priceVnd,
+          effectivePriceVnd,
           pricingMode,
           priceMin,
           priceMax,
           imageSource,
           reviewNote,
-          body.image_path !== undefined ? body.image_path : current.image_path,
+          imagePath,
           body.published !== undefined ? Boolean(body.published) : current.published,
           body.is_available !== undefined
             ? Boolean(body.is_available)
@@ -697,6 +839,8 @@ export async function handleContentRoutes(
           ...updated,
           is_available: updated.available,
           price_vnd: Number(updated.price_vnd),
+          price_min: updated.price_min != null ? Number(updated.price_min) : null,
+          price_max: updated.price_max != null ? Number(updated.price_max) : null,
           version: Number(updated.version),
         },
         requestId,
@@ -744,7 +888,13 @@ export async function handleContentRoutes(
       return jsonResponse(
         {
           success: true,
-          item: { ...archived, price_vnd: Number(archived.price_vnd), version: Number(archived.version) },
+          item: {
+            ...archived,
+            price_vnd: Number(archived.price_vnd),
+            price_min: archived.price_min != null ? Number(archived.price_min) : null,
+            price_max: archived.price_max != null ? Number(archived.price_max) : null,
+            version: Number(archived.version),
+          },
         },
         requestId,
         req,
@@ -814,9 +964,18 @@ export async function handleContentRoutes(
       const name = body.name !== undefined ? String(body.name).trim() : current.name
       const phone = body.phone !== undefined ? String(body.phone).trim() : current.phone
       const address = body.address !== undefined ? String(body.address).trim() : current.address
-      const zalo = body.zalo !== undefined ? String(body.zalo).trim() : current.zalo
-      const facebook = body.facebook !== undefined ? String(body.facebook).trim() : current.facebook
-      const mapsUrl = body.maps_url !== undefined ? String(body.maps_url).trim() : current.maps_url
+      const zalo =
+        body.zalo !== undefined
+          ? validateOptionalExternalHttpsUrl(String(body.zalo), 'Liên kết Zalo')
+          : current.zalo
+      const facebook =
+        body.facebook !== undefined
+          ? validateOptionalExternalHttpsUrl(String(body.facebook), 'Liên kết Facebook')
+          : current.facebook
+      const mapsUrl =
+        body.maps_url !== undefined
+          ? validateOptionalExternalHttpsUrl(String(body.maps_url), 'Liên kết Google Maps')
+          : current.maps_url
       const timezone = body.timezone !== undefined ? String(body.timezone).trim() : current.timezone
 
       const acceptingOrders =
@@ -839,23 +998,46 @@ export async function handleContentRoutes(
       const resvMinNotice =
         body.reservation_min_notice_minutes !== undefined
           ? Number(body.reservation_min_notice_minutes)
-          : current.reservation_min_notice_minutes
+          : Number(current.reservation_min_notice_minutes)
       const resvMaxDays =
         body.reservation_max_days_ahead !== undefined
           ? Number(body.reservation_max_days_ahead)
-          : current.reservation_max_days_ahead
+          : Number(current.reservation_max_days_ahead)
       const resvDuration =
         body.reservation_duration_minutes !== undefined
           ? Number(body.reservation_duration_minutes)
-          : current.reservation_duration_minutes
+          : Number(current.reservation_duration_minutes)
       const resvCancelNotice =
         body.reservation_cancel_notice_minutes !== undefined
           ? Number(body.reservation_cancel_notice_minutes)
-          : current.reservation_cancel_notice_minutes
+          : Number(current.reservation_cancel_notice_minutes)
       const resvNoShowGrace =
         body.reservation_no_show_grace_minutes !== undefined
           ? Number(body.reservation_no_show_grace_minutes)
-          : current.reservation_no_show_grace_minutes
+          : Number(current.reservation_no_show_grace_minutes)
+
+      if (
+        !Number.isSafeInteger(minDeliveryOrderVnd) ||
+        minDeliveryOrderVnd < 0 ||
+        minDeliveryOrderVnd > 100_000_000
+      ) {
+        throw AppError.validation('Giá trị đơn giao hàng tối thiểu phải là số nguyên từ 0 đến 100.000.000 VND')
+      }
+      if (!Number.isInteger(resvMinNotice) || resvMinNotice < 0 || resvMinNotice > 10_080) {
+        throw AppError.validation('reservation_min_notice_minutes không hợp lệ')
+      }
+      if (!Number.isInteger(resvMaxDays) || resvMaxDays < 1 || resvMaxDays > 365) {
+        throw AppError.validation('reservation_max_days_ahead phải từ 1 đến 365 ngày')
+      }
+      if (!Number.isInteger(resvDuration) || resvDuration < 15 || resvDuration > 720) {
+        throw AppError.validation('reservation_duration_minutes phải từ 15 đến 720 phút')
+      }
+      if (!Number.isInteger(resvCancelNotice) || resvCancelNotice < 0 || resvCancelNotice > 10_080) {
+        throw AppError.validation('reservation_cancel_notice_minutes không hợp lệ')
+      }
+      if (!Number.isInteger(resvNoShowGrace) || resvNoShowGrace < 0 || resvNoShowGrace > 240) {
+        throw AppError.validation('reservation_no_show_grace_minutes không hợp lệ')
+      }
 
       const updateRes = await client.query(
         `UPDATE public.restaurant_settings
@@ -960,8 +1142,9 @@ export async function handleContentRoutes(
     catch { throw AppError.validation('base_url cần HTTPS được cho phép, hoặc đúng gateway local đã cấu hình phía server trong môi trường dev.') }
   }
 
-  // GET /llm-config - Shared chatbot backend config (key masked)
+  // GET /llm-config - Shared chatbot backend config (key masked, owner-only)
   if (path === '/llm-config' && req.method === 'GET') {
+    requireAdminRole(actor, ['owner'])
     const res = await pool.query(
       'SELECT provider, base_url, api_key, model, enabled, version, updated_at FROM public.concierge_llm_config WHERE id = 1'
     )
@@ -969,6 +1152,12 @@ export async function handleContentRoutes(
       throw AppError.notFound('Cấu hình chatbot chưa được khởi tạo')
     }
     const r = res.rows[0]
+    let decryptedKey = ''
+    try {
+      decryptedKey = typeof r.api_key === 'string' && r.api_key ? decryptSecret(r.api_key) : ''
+    } catch {
+      decryptedKey = ''
+    }
     return jsonResponse(
       {
         provider: r.provider,
@@ -977,8 +1166,8 @@ export async function handleContentRoutes(
         enabled: r.enabled,
         version: Number(r.version),
         updated_at: r.updated_at,
-        has_key: typeof r.api_key === 'string' && r.api_key.length > 0,
-        api_key_masked: maskLlmKey(r.api_key),
+        has_key: decryptedKey.length > 0,
+        api_key_masked: maskLlmKey(decryptedKey),
         configuration_valid: (() => {
           try { normalizeLlmBaseUrl(r.base_url); return true }
           catch { return false }
@@ -992,9 +1181,10 @@ export async function handleContentRoutes(
     )
   }
 
-  // PATCH /llm-config - Update shared chatbot backend config with OCC.
-  // Omit api_key (or send '') to keep the stored key.
+  // PATCH /llm-config - Update shared chatbot backend config with OCC (owner-only).
+  // Omit api_key (or send '') to keep the stored key ONLY when provider and base_url are unchanged.
   if (path === '/llm-config' && req.method === 'PATCH') {
+    requireAdminRole(actor, ['owner'])
     const body = await parseJsonBody<Record<string, unknown>>(req)
     const expectedVersion =
       typeof body.expected_version === 'number' ? body.expected_version : Number(body.expected_version)
@@ -1029,16 +1219,36 @@ export async function handleContentRoutes(
         })
       }
       const baseUrl = normalizeLlmBaseUrl(body.base_url !== undefined ? body.base_url : current.base_url)
+      if ((provider === 'anthropic' || provider === 'gemini') && baseUrl !== '') {
+        throw AppError.validation('Provider anthropic và gemini chỉ hỗ trợ endpoint chính thức mặc định')
+      }
       const model = body.model !== undefined ? String(body.model).trim().slice(0, 200) : current.model
       const enabled = body.enabled !== undefined ? Boolean(body.enabled) : current.enabled
-      // Empty/missing key keeps the stored secret; only non-empty replaces it.
-      const apiKey =
+
+      const destinationChanged = provider !== current.provider || baseUrl !== String(current.base_url || '')
+      const suppliedKey =
         body.api_key !== undefined && String(body.api_key).trim() !== ''
           ? String(body.api_key).trim()
-          : current.api_key
-      if (apiKey.length > 500) {
+          : ''
+      if (destinationChanged && !suppliedKey && provider !== 'stub') {
+        throw AppError.validation('Vui lòng nhập lại api_key khi thay đổi provider hoặc base_url')
+      }
+
+      let plainApiKey = ''
+      if (suppliedKey) {
+        plainApiKey = suppliedKey
+      } else if (!destinationChanged && typeof current.api_key === 'string' && current.api_key) {
+        try {
+          plainApiKey = decryptSecret(current.api_key)
+        } catch {
+          plainApiKey = ''
+        }
+      }
+      if (plainApiKey.length > 500) {
         throw AppError.validation('api_key quá dài (tối đa 500 ký tự)')
       }
+
+      const encryptedApiKey = plainApiKey ? encryptSecret(plainApiKey) : ''
 
       const updateRes = await client.query(
         `UPDATE public.concierge_llm_config
@@ -1050,10 +1260,8 @@ export async function handleContentRoutes(
              version = version + 1,
              updated_at = now()
          WHERE id = 1 AND version = $6
-         RETURNING provider, base_url, model, enabled, version, updated_at,
-                   (api_key IS NOT NULL AND api_key <> '') AS has_key,
-                   CASE WHEN api_key IS NULL OR api_key = '' THEN '' ELSE '••••••••' || RIGHT(api_key, 4) END AS api_key_masked`,
-        [provider, baseUrl, apiKey, model, enabled, expectedVersion]
+         RETURNING provider, base_url, model, enabled, version, updated_at`,
+        [provider, baseUrl, encryptedApiKey, model, enabled, expectedVersion]
       )
 
       if (updateRes.rows.length === 0) {
@@ -1076,9 +1284,18 @@ export async function handleContentRoutes(
       )
 
       await client.query('COMMIT')
-      return jsonResponse({ ...updated, version: Number(updated.version) }, requestId, req, 200, {
-        'Cache-Control': 'no-store',
-      })
+      return jsonResponse(
+        {
+          ...updated,
+          version: Number(updated.version),
+          has_key: plainApiKey.length > 0,
+          api_key_masked: maskLlmKey(plainApiKey),
+        },
+        requestId,
+        req,
+        200,
+        { 'Cache-Control': 'no-store' }
+      )
     } catch (err) {
       await client.query('ROLLBACK')
       throw err
@@ -1088,29 +1305,52 @@ export async function handleContentRoutes(
   }
 
   // POST /llm-config/test - Dry-run a minimal call with given (or stored)
-  // credentials. Runs server-side; key is never exposed.
+  // credentials. Runs server-side; owner-only; never forwards stored key to a different base_url/provider.
   if (path === '/llm-config/test' && req.method === 'POST') {
+    requireAdminRole(actor, ['owner'])
     const body = await parseJsonBody<Record<string, unknown>>(req)
     const storedRes = await pool.query(
       'SELECT provider, base_url, api_key, model FROM public.concierge_llm_config WHERE id = 1'
     )
     const stored = storedRes.rows[0] || {}
+    const storedProvider = String(stored.provider || 'openai').trim().toLowerCase()
+    const storedBaseUrl = (() => {
+      try { return normalizeLlmBaseUrl(stored.base_url) }
+      catch { return '' }
+    })()
 
     const provider =
       body.provider !== undefined
         ? String(body.provider).trim().toLowerCase()
-        : String(stored.provider || 'openai')
+        : storedProvider
     if (!LLM_PROVIDERS.includes(provider) || provider === 'stub') {
       throw AppError.validation('Chọn provider openai / anthropic / gemini để kiểm tra kết nối')
     }
     const baseUrl =
       body.base_url !== undefined
         ? normalizeLlmBaseUrl(body.base_url)
-        : normalizeLlmBaseUrl(stored.base_url)
-    const apiKey =
+        : storedBaseUrl
+    if ((provider === 'anthropic' || provider === 'gemini') && baseUrl !== '') {
+      throw AppError.validation('Provider anthropic và gemini chỉ hỗ trợ endpoint chính thức mặc định')
+    }
+
+    const suppliedKey =
       body.api_key !== undefined && String(body.api_key).trim() !== ''
         ? String(body.api_key).trim()
-        : String(stored.api_key || '')
+        : ''
+    const destinationChanged = provider !== storedProvider || baseUrl !== storedBaseUrl
+    if (destinationChanged && !suppliedKey) {
+      throw AppError.validation('Vui lòng nhập api_key khi kiểm tra kết nối tới provider hoặc base_url khác cấu hình đang lưu')
+    }
+
+    let apiKey = suppliedKey
+    if (!apiKey && typeof stored.api_key === 'string' && stored.api_key) {
+      try {
+        apiKey = decryptSecret(stored.api_key).trim()
+      } catch {
+        apiKey = ''
+      }
+    }
     const model =
       body.model !== undefined && String(body.model).trim() !== ''
         ? String(body.model).trim()
@@ -1121,6 +1361,14 @@ export async function handleContentRoutes(
     if (!model) {
       throw AppError.validation('Thiếu model để kiểm tra kết nối')
     }
+
+    await pool
+      .query(
+        `INSERT INTO public.audit_logs (admin_id, actor_kind, action, entity_type, entity_id, metadata)
+         VALUES ($1, 'admin', 'test_llm_config', 'concierge_llm_config', '1', $2)`,
+        [actor.userId, JSON.stringify({ provider, model, custom_base_url: Boolean(baseUrl) })]
+      )
+      .catch(() => {})
 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 12000)
@@ -1144,8 +1392,7 @@ export async function handleContentRoutes(
           throw AppError.validation(`Kết nối thất bại (HTTP ${res.status}).`)
         }
       } else if (provider === 'anthropic') {
-        const endpoint = baseUrl ? `${baseUrl}/v1/messages` : 'https://api.anthropic.com/v1/messages'
-        if (baseUrl) await assertPublicProviderDestination(endpoint)
+        const endpoint = 'https://api.anthropic.com/v1/messages'
         const res = await fetch(endpoint, {
           method: 'POST',
           redirect: 'error',
@@ -1165,14 +1412,15 @@ export async function handleContentRoutes(
           throw AppError.validation(`Kết nối thất bại (HTTP ${res.status}).`)
         }
       } else {
-        const base = baseUrl || 'https://generativelanguage.googleapis.com'
-        if (baseUrl) await assertPublicProviderDestination(base)
         const res = await fetch(
-          `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           {
             method: 'POST',
             redirect: 'error',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
             body: JSON.stringify({
               contents: [{ parts: [{ text: 'ping' }] }],
               generationConfig: { maxOutputTokens: 5 },
@@ -1386,7 +1634,7 @@ export async function handleContentRoutes(
   }
 
   // PATCH /seating-areas/:id
-  const areaIdMatch = path.match(/^\/seating-areas\/([0-9a-fA-F-]{36})$/)
+  const areaIdMatch = path.match(new RegExp(`^/seating-areas/(${STRICT_UUID_PATTERN})$`))
   if (areaIdMatch && req.method === 'PATCH') {
     const areaId = areaIdMatch[1]
     const body = await parseJsonBody<{
@@ -1488,7 +1736,7 @@ export async function handleContentRoutes(
     if (!name) {
       throw AppError.validation('Tên khu vực giao hàng là bắt buộc')
     }
-    if (isNaN(feeVnd) || feeVnd < 0) {
+    if (!Number.isSafeInteger(feeVnd) || feeVnd < 0 || feeVnd > 10_000_000) {
       throw AppError.validation('Phí giao hàng không hợp lệ')
     }
 
@@ -1496,6 +1744,12 @@ export async function handleContentRoutes(
       body.free_threshold_vnd !== undefined && body.free_threshold_vnd !== null
         ? Number(body.free_threshold_vnd)
         : null
+    if (
+      freeThreshold !== null &&
+      (!Number.isSafeInteger(freeThreshold) || freeThreshold < 0 || freeThreshold > 1_000_000_000)
+    ) {
+      throw AppError.validation('Ngưỡng miễn phí giao hàng không hợp lệ')
+    }
     const sortOrder = typeof body.sort_order === 'number' ? body.sort_order : 0
     const active = body.active !== undefined ? Boolean(body.active) : true
 
@@ -1531,7 +1785,7 @@ export async function handleContentRoutes(
   }
 
   // PATCH /delivery-zones/:id
-  const zoneIdMatch = path.match(/^\/delivery-zones\/([0-9a-fA-F-]{36})$/)
+  const zoneIdMatch = path.match(new RegExp(`^/delivery-zones/(${STRICT_UUID_PATTERN})$`))
   if (zoneIdMatch && req.method === 'PATCH') {
     const zoneId = zoneIdMatch[1]
     const body = await parseJsonBody<{
@@ -1577,6 +1831,15 @@ export async function handleContentRoutes(
           : current.free_threshold_vnd !== null
           ? Number(current.free_threshold_vnd)
           : null
+      if (!Number.isSafeInteger(feeVnd) || feeVnd < 0 || feeVnd > 10_000_000) {
+        throw AppError.validation('Phí giao hàng không hợp lệ')
+      }
+      if (
+        freeThreshold !== null &&
+        (!Number.isSafeInteger(freeThreshold) || freeThreshold < 0 || freeThreshold > 1_000_000_000)
+      ) {
+        throw AppError.validation('Ngưỡng miễn phí giao hàng không hợp lệ')
+      }
       const sortOrder = body.sort_order !== undefined ? Number(body.sort_order) : current.sort_order
       const active = body.active !== undefined ? Boolean(body.active) : current.active
 
@@ -1629,12 +1892,22 @@ export async function handleContentRoutes(
     let clientMimeType = ''
 
     if (contentType.includes('multipart/form-data')) {
-      const formData = await req.formData()
+      const rawMultipart = await readBoundedBytes(
+        req,
+        MAX_MEDIA_MULTIPART_BYTES,
+        () => new AppError('FILE_TOO_LARGE', 'File ảnh vượt quá kích thước cho phép (tối đa 5MB)', 413)
+      )
+      const boundedReq = new Request(req.url, {
+        method: req.method,
+        headers: req.headers,
+        body: new Uint8Array(rawMultipart),
+      })
+      const formData = await boundedReq.formData()
       const file = formData.get('file')
       if (!(file instanceof File)) {
         throw AppError.validation('File ảnh không hợp lệ hoặc thiếu trường "file"')
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > MAX_MEDIA_RAW_BYTES) {
         throw new AppError('FILE_TOO_LARGE', 'File ảnh vượt quá kích thước cho phép (tối đa 5MB)', 413)
       }
       clientMimeType = file.type
@@ -1642,11 +1915,12 @@ export async function handleContentRoutes(
       fileBuffer = Buffer.from(arrayBuffer)
     } else {
       // Direct binary upload
-      const arrayBuffer = await req.arrayBuffer()
-      fileBuffer = Buffer.from(arrayBuffer)
-      if (fileBuffer.length > 5 * 1024 * 1024) {
-        throw new AppError('FILE_TOO_LARGE', 'File ảnh vượt quá kích thước cho phép (tối đa 5MB)', 413)
-      }
+      const rawBinary = await readBoundedBytes(
+        req,
+        MAX_MEDIA_RAW_BYTES,
+        () => new AppError('FILE_TOO_LARGE', 'File ảnh vượt quá kích thước cho phép (tối đa 5MB)', 413)
+      )
+      fileBuffer = Buffer.from(rawBinary)
       clientMimeType = contentType.split(';')[0].trim().toLowerCase()
     }
 
@@ -1693,7 +1967,8 @@ export async function handleContentRoutes(
       })
 
     if (uploadErr) {
-      throw new AppError('STORAGE_ERROR', `Lỗi lưu trữ media: ${uploadErr.message}`, 500)
+      console.error(`[StorageUploadError] [${requestId}]`, uploadErr)
+      throw new AppError('STORAGE_ERROR', 'Không thể lưu trữ tệp ảnh lúc này, vui lòng thử lại sau', 500)
     }
 
     const { data: publicData } = supabaseAdmin.storage
@@ -1736,10 +2011,14 @@ export async function handleContentRoutes(
 
   // GET /audit or /audit-logs - Query audit logs with filters
   if ((path === '/audit' || path === '/audit-logs') && req.method === 'GET') {
+    // Audit records can contain customer identifiers and administrative metadata.
+    // Keep them within the manager/owner trust boundary.
+    requireAdminRole(actor, ['owner', 'manager'])
+
     const action = url.searchParams.get('action')?.trim()
     const entityType = url.searchParams.get('entity_type')?.trim()
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100)
-    const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0)
+    const offset = parseSafeOffset(url.searchParams.get('offset'))
 
     const conditions: string[] = []
     const values: unknown[] = []

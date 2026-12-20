@@ -1,15 +1,9 @@
 import type { FC } from 'react';
+import { Link } from 'react-router-dom';
 import { HeroFoodCarousel } from './HeroFoodCarousel';
 import './HomeHero.css';
 import { ArrowRight } from 'lucide-react';
 import { BotanicalBranch, StarDustDots, HandDrawnArrow } from '@/shared/ui/BotanicalDecorations';
-
-function AccentMarks({ className }: { className: string }) {
-  return <svg viewBox="0 0 40 40" className={className} fill="none" aria-hidden="true">
-    <path d="M20 13 17 3M12 17 5 10M9 24 2 23M28 12 30 5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    <path d="m6 33 6-2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-  </svg>;
-}
 
 function SeedAccents({ className }: { className: string }) {
   return <svg viewBox="0 0 40 80" className={className} fill="currentColor" aria-hidden="true">
@@ -21,13 +15,9 @@ function SeedAccents({ className }: { className: string }) {
   </svg>;
 }
 
-interface HeroSectionProps {
-  onExploreMenu: () => void;
-}
-
-export const HeroSection: FC<HeroSectionProps> = ({ onExploreMenu }) => {
+export const HeroSection: FC = () => {
   return (
-    <section id="home" className="home-hero relative pt-20 pb-12 sm:pt-24 sm:pb-16 md:pt-36 md:pb-24 overflow-hidden bg-[#fbf9f6]">
+    <section id="home" className="home-hero relative pt-8 pb-12 sm:pt-12 sm:pb-16 md:py-16 overflow-hidden bg-[#fbf9f6]" aria-labelledby="home-cuisine-title">
       
       <span aria-hidden="true" className="home-hero-botanical home-hero-corner-leaves" />
       {/* Top Left Botanical Branch (Image A exact motif) */}
@@ -56,11 +46,11 @@ export const HeroSection: FC<HeroSectionProps> = ({ onExploreMenu }) => {
             </div>
 
             {/* Main Headline: Noto Serif bold editorial serif with calibrated line-height preventing Vietnamese diacritic collisions */}
-            <h1 className="home-hero-title font-['Noto_Serif',serif] text-[#234386] text-[30px] xs:text-[32px] sm:text-[50px] lg:text-[60px] xl:text-[66px] font-bold lg:font-extrabold leading-[1.26] sm:leading-[1.26] lg:leading-[1.26] tracking-[-0.025em] uppercase mb-3 sm:mb-4">
+            <h2 id="home-cuisine-title" className="home-hero-title font-['Noto_Serif',serif] text-[#234386] text-[30px] xs:text-[32px] sm:text-[50px] lg:text-[60px] xl:text-[66px] font-bold lg:font-extrabold leading-[1.26] sm:leading-[1.26] lg:leading-[1.26] tracking-[-0.025em] uppercase mb-3 sm:mb-4">
               MÓN VIỆT.<br />
               ĐẬM VỊ.<br />
               <span className="home-hero-title-final">ĐẦY CẢM HỨNG.</span>
-            </h1>
+            </h2>
 
             {/* Script Accent: Dancing Script 30px 600 line-height: 1.15 Burnt Orange #ed7328 */}
             <div className="home-hero-tagline font-['Dancing_Script',cursive] text-[20px] sm:text-2xl md:text-[30px] text-[#ed7328] font-semibold leading-[1.15] -rotate-1 mb-4 sm:mb-6">
@@ -73,18 +63,9 @@ export const HeroSection: FC<HeroSectionProps> = ({ onExploreMenu }) => {
               <span className="hidden sm:inline"> để mỗi bữa ăn là một trải nghiệm trọn vẹn, gần gũi mà đầy bất ngờ.</span>
             </p>
 
-            <div className="hidden lg:flex w-full sm:w-auto items-center gap-3 sm:gap-4 group/cta">
-              <button
-                type="button"
-                onClick={onExploreMenu}
-                className="w-full sm:w-auto font-['Be_Vietnam_Pro',sans-serif] inline-flex items-center justify-center gap-2.5 bg-[#234386] hover:bg-[#1a3468] text-white px-7 py-3.5 rounded-full font-semibold text-[14px] shadow-md hover:shadow-lg active:scale-[0.96] transition-all duration-200 group"
-              >
-                <span>Xem thực đơn</span>
-                <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-              </button>
-
-              <img src="/images/pointing-hand-cartoon.png" alt="" aria-hidden="true" className="relative -top-0.5 ml-1 h-14 w-[72px] shrink-0 object-contain pointer-events-none" />
-            </div>
+            <Link className="home-hero-menu-link" to="/menu">
+              Khám phá thực đơn <ArrowRight size={18} aria-hidden="true" />
+            </Link>
 
           </div>
 
@@ -151,31 +132,6 @@ export const HeroSection: FC<HeroSectionProps> = ({ onExploreMenu }) => {
             </div>
 
           </div>
-
-            <div className="home-hero-explore lg:hidden flex w-full sm:w-auto items-center gap-3 sm:gap-4 group/cta">
-              <AccentMarks className="home-hero-accent home-hero-explore-accent" />
-              <span aria-hidden="true" className="home-hero-botanical home-hero-card-leaf" />
-              <div className="home-hero-explore-copy">
-                <span className="home-hero-explore-kicker">Khám phá</span>
-                <h2>Thực đơn của chúng tôi</h2>
-                <p>98 món Việt tươi ngon đang chờ bạn</p>
-              </div>
-              <svg className="home-hero-bowl" viewBox="0 0 80 65" fill="none" aria-hidden="true">
-                <path d="M13 30Q40 15 67 30M13 30Q16 58 40 58Q64 58 67 30Q41 46 13 30Z" stroke="currentColor" strokeWidth="2" />
-                <path d="M29 59H51M29 32Q20 26 34 22M42 33Q53 26 43 21M39 14L47 3M54 17L65 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M10 13L4 7M8 23L1 21M18 9L16 1" stroke="#ff7900" strokeWidth="3" strokeLinecap="round" />
-              </svg>
-              <button
-                type="button"
-                onClick={onExploreMenu}
-                className="w-auto font-['Be_Vietnam_Pro',sans-serif] inline-flex items-center justify-center gap-2.5 bg-[#234386] hover:bg-[#1a3468] text-white px-6 py-3 rounded-full font-semibold text-[13px] shadow-md hover:shadow-lg active:scale-[0.96] transition-all duration-200 group"
-              >
-                <span>Xem thực đơn</span>
-                <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-              </button>
-
-              <img src="/images/pointing-hand-cartoon.png" alt="" aria-hidden="true" className="relative -top-0.5 ml-1 h-14 w-[72px] shrink-0 object-contain pointer-events-none" />
-            </div>
 
         </div>
       </div>

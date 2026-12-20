@@ -1,29 +1,45 @@
-import { useState, useEffect, useCallback, type FC } from 'react'
+import { useState, useEffect, useCallback, useRef, type FC } from 'react'
+import { Link } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { adminApi } from '@/shared/lib/api/client'
 import { ApiError } from '@/shared/lib/api/types'
 import { useAdmin } from '../layout/AdminContext'
-import type { AdminTableItem, AdminSeatingArea, TableVisitDetail, PaymentMethod } from '../types'
-import { Plus } from 'lucide-react'
+import type { AdminTableItem, AdminSeatingArea, TableVisitDetail, PaymentMethod, OrderStatus } from '../types'
+import { CreditCard, Plus, QrCode, RotateCw, X } from 'lucide-react'
 import { AdminLoading } from '../components/AdminLoading'
 
 interface QrTentCardModalState {
   tableName: string
   tableCode: string
-  areaName?: string | null
-  qrToken: string
   qrUrl: string
   qrDataUrl: string
   isOneTimeToken: boolean
 }
 
+const orderStatusLabels: Record<OrderStatus, string> = {
+  pending: 'Chờ nhận',
+  confirmed: 'Đã nhận',
+  preparing: 'Đang nấu',
+  served: 'Đã phục vụ',
+  delivering: 'Đang giao',
+  completed: 'Hoàn tất',
+  cancelled: 'Đã hủy',
+  rejected: 'Đã từ chối',
+}
+
 export const AdminTablesPage: FC = () => {
   const { refreshKey, triggerRefresh } = useAdmin()
   const [tables, setTables] = useState<AdminTableItem[]>([])
+  const [tableView, setTableView] = useState<'all' | 'open' | 'empty' | 'inactive'>('all')
   const [seatingAreas, setSeatingAreas] = useState<AdminSeatingArea[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+  const [dialogError, setDialogError] = useState<string | null>(null)
+  const [staleTable, setStaleTable] = useState(false)
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
+  const tableRequest = useRef(0)
+  const visitRequest = useRef(0)
+  const printCard = useRef<HTMLDivElement>(null)
 
   // Settle Visit Modal
   const [selectedVisitTable, setSelectedVisitTable] = useState<AdminTableItem | null>(null)
@@ -60,43 +76,49 @@ export const AdminTablesPage: FC = () => {
   const [isSubmittingEditTable, setIsSubmittingEditTable] = useState<boolean>(false)
 
   const loadTables = useCallback(async () => {
+    const request = ++tableRequest.current
     try {
-      setIsLoading(true)
       setError(null)
       const [tablesRes, areasRes] = await Promise.all([
-        adminApi.get<{ items: AdminTableItem[] } | AdminTableItem[]>('/tables'),
-        adminApi.get<AdminSeatingArea[]>('/seating-areas'),
+        adminApi.get<{ items?: AdminTableItem[]; tables?: AdminTableItem[] } | AdminTableItem[]>('/tables'),
+        adminApi.get<{ items: AdminSeatingArea[] } | AdminSeatingArea[]>('/seating-areas'),
       ])
+      if (request !== tableRequest.current) return
 
       const items = Array.isArray(tablesRes.data)
         ? tablesRes.data
-        : (tablesRes.data as any)?.tables || (tablesRes.data as any)?.items || []
+        : tablesRes.data.items ?? tablesRes.data.tables ?? []
       setTables(items)
       const areas = Array.isArray(areasRes.data)
         ? areasRes.data
-        : (areasRes.data as any)?.items || []
+        : areasRes.data.items
       setSeatingAreas(areas)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách bàn')
+      if (request === tableRequest.current) setError(err instanceof Error ? err.message : 'Không thể tải danh sách bàn')
     } finally {
-      setIsLoading(false)
+      if (request === tableRequest.current) setIsLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void loadTables()
+    return () => { tableRequest.current += 1 }
   }, [loadTables, refreshKey])
 
-  const loadVisitDetail = useCallback(async (visitId: string) => {
+  const loadVisitDetail = useCallback(async (visitId: string, conflictMessage?: string) => {
+    const request = ++visitRequest.current
     try {
       setIsLoadingVisit(true)
       setVisitError(null)
       const res = await adminApi.get<TableVisitDetail>(`/visits/${visitId}`)
-      setVisitDetail(res.data)
+      if (request === visitRequest.current) {
+        setVisitDetail(res.data)
+        if (conflictMessage) setVisitError(conflictMessage)
+      }
     } catch (err: unknown) {
-      setVisitError(err instanceof Error ? err.message : 'Không thể tải chi tiết phiên bàn')
+      if (request === visitRequest.current) setVisitError(err instanceof Error ? err.message : 'Không thể tải chi tiết phiên bàn')
     } finally {
-      setIsLoadingVisit(false)
+      if (request === visitRequest.current) setIsLoadingVisit(false)
     }
   }, [])
 
@@ -106,11 +128,19 @@ export const AdminTablesPage: FC = () => {
     setVisitDetail(null)
     setVisitError(null)
     setVisitSuccess(null)
+    setSettleMethod('cash')
     await loadVisitDetail(table.current_visit_id)
   }
 
+  const dismissVisit = () => {
+    if (isSettling || isClosingVisit) return
+    visitRequest.current += 1
+    setSelectedVisitTable(null)
+    setVisitDetail(null)
+  }
+
   const handleSettleVisit = async () => {
-    if (!visitDetail || !selectedVisitTable) return
+    if (!visitDetail || !selectedVisitTable || isLoadingVisit || isSettling || isClosingVisit) return
     const unpaidOrders = visitDetail.orders.filter(
       (o) => o.payment_status === 'unpaid' && !['cancelled', 'rejected'].includes(o.status)
     )
@@ -148,13 +178,12 @@ export const AdminTablesPage: FC = () => {
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         if (err.code === 'ORDER_LIST_MISMATCH') {
-          setVisitError(
-            '⚠️ Danh sách đơn hàng đã thay đổi (có thể vừa có món gọi thêm hoặc trạng thái đơn bị đổi). Vui lòng kiểm tra lại danh sách trước khi thanh toán.'
+          await loadVisitDetail(
+            visitDetail.visit.id,
+            'Danh sách đơn đã thay đổi. Kiểm tra lại món và số tiền trước khi thanh toán.',
           )
-          await loadVisitDetail(visitDetail.visit.id)
         } else if (err.code === 'VERSION_CONFLICT') {
-          setVisitError('⚠️ Xung đột phiên bản: Phiên phục vụ đã được cập nhật từ phiên khác.')
-          await loadVisitDetail(visitDetail.visit.id)
+          await loadVisitDetail(visitDetail.visit.id, 'Phiên bàn đã được cập nhật ở phiên khác. Kiểm tra thông tin mới trước khi thanh toán.')
         } else {
           setVisitError(err.message)
         }
@@ -167,7 +196,7 @@ export const AdminTablesPage: FC = () => {
   }
 
   const handleCloseVisitFromModal = async () => {
-    if (!visitDetail || !selectedVisitTable) return
+    if (!visitDetail || !selectedVisitTable || closeBlockedReason || isLoadingVisit || isSettling || isClosingVisit) return
     setIsClosingVisit(true)
     setVisitError(null)
     setVisitSuccess(null)
@@ -185,15 +214,14 @@ export const AdminTablesPage: FC = () => {
       if (err instanceof ApiError) {
         if (err.code === 'VISIT_HAS_ACTIVE_ORDERS') {
           setVisitError('❌ Không thể đóng bàn: Còn đơn hàng chưa hoàn thành hoặc chưa hủy.')
-        } else if (err.code === 'VISIT_HAS_UNPAID_ORDERS') {
+        } else if (err.code === 'VISIT_NOT_SETTLED' || err.code === 'VISIT_HAS_UNPAID_ORDERS') {
           setVisitError('❌ Không thể đóng bàn: Còn đơn hàng chưa thanh toán.')
-        } else if (err.code === 'VISIT_HAS_PENDING_REFUNDS') {
+        } else if (err.code === 'PAID_ORDER_NOT_REFUNDED' || err.code === 'VISIT_HAS_PENDING_REFUNDS') {
           setVisitError(
             '❌ Không thể đóng bàn: Còn đơn đã thanh toán bị hủy nhưng chưa ghi nhận hoàn tiền (refund).'
           )
         } else if (err.code === 'VERSION_CONFLICT') {
-          setVisitError('⚠️ Xung đột phiên bản: Trạng thái phiên đã thay đổi. Đang tải lại.')
-          await loadVisitDetail(visitDetail.visit.id)
+          await loadVisitDetail(visitDetail.visit.id, 'Trạng thái bàn đã thay đổi. Kiểm tra thông tin mới trước khi đóng bàn.')
         } else {
           setVisitError(err.message)
         }
@@ -207,7 +235,6 @@ export const AdminTablesPage: FC = () => {
 
   const generateQrCard = async (
     table: AdminTableItem,
-    qrToken: string,
     qrUrl: string,
     isOneTimeToken: boolean
   ) => {
@@ -224,8 +251,6 @@ export const AdminTablesPage: FC = () => {
       setTentCardModal({
         tableName: table.name,
         tableCode: table.code,
-        areaName: table.area_name,
-        qrToken,
         qrUrl,
         qrDataUrl,
         isOneTimeToken,
@@ -237,6 +262,7 @@ export const AdminTablesPage: FC = () => {
   }
 
   const handleOpenVisit = async (table: AdminTableItem) => {
+    if (!table.active || actionLoadingId) return
     setActionLoadingId(table.id)
     try {
       const res = await adminApi.post<{
@@ -253,7 +279,7 @@ export const AdminTablesPage: FC = () => {
       const fullQrUrl = res.data.qr_url || (rawToken ? `${baseUrl}/table/${rawToken}` : `${baseUrl}/table`)
 
       if (rawToken) {
-        await generateQrCard(table, rawToken, fullQrUrl, true)
+        await generateQrCard(table, fullQrUrl, true)
       }
 
       await loadTables()
@@ -266,6 +292,7 @@ export const AdminTablesPage: FC = () => {
   }
 
   const handleCloseVisit = async (table: AdminTableItem) => {
+    if (actionLoadingId) return
     if (table.unpaid_orders_count > 0) {
       alert(`Không thể đóng bàn: Còn ${table.unpaid_orders_count} đơn hàng chưa thanh toán (${table.unpaid_total_vnd.toLocaleString('vi-VN')}đ)!`)
       return
@@ -294,8 +321,9 @@ export const AdminTablesPage: FC = () => {
   }
 
   const handleConfirmRotateQr = async () => {
-    if (!rotateConfirmTable) return
+    if (!rotateConfirmTable || staleTable || isRotating) return
     setIsRotating(true)
+    setDialogError(null)
     try {
       const res = await adminApi.post<{
         table_id: string
@@ -309,15 +337,16 @@ export const AdminTablesPage: FC = () => {
       const targetTable = rotateConfirmTable
       setRotateConfirmTable(null)
 
-      await generateQrCard(targetTable, res.data.qr_token, res.data.qr_url, true)
+      await generateQrCard(targetTable, res.data.qr_url, true)
       await loadTables()
       triggerRefresh()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        alert('Xung đột phiên bản: Bàn đã thay đổi trạng thái trước đó. Đang tải lại.')
+        setStaleTable(true)
+        setDialogError('Thông tin bàn vừa thay đổi. Đóng hộp thoại rồi mở lại để kiểm tra trước khi đổi mã.')
         await loadTables()
       } else {
-        alert(err instanceof Error ? err.message : 'Lỗi khi đổi mã QR bàn')
+        setDialogError(err instanceof Error ? err.message : 'Lỗi khi đổi mã QR bàn')
       }
     } finally {
       setIsRotating(false)
@@ -326,12 +355,14 @@ export const AdminTablesPage: FC = () => {
 
   const handleCreateTable = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmittingNewTable) return
     if (!newTableCode.trim() || !newTableName.trim()) {
-      alert('Vui lòng nhập đầy đủ mã bàn và tên bàn')
+      setDialogError('Vui lòng nhập đầy đủ mã bàn và tên bàn.')
       return
     }
 
     setIsSubmittingNewTable(true)
+    setDialogError(null)
     try {
       const res = await adminApi.post<{
         table: AdminTableItem
@@ -352,19 +383,21 @@ export const AdminTablesPage: FC = () => {
       setNewTableCapacity('')
 
       if (res.data.qr_token && res.data.qr_url) {
-        await generateQrCard(res.data.table, res.data.qr_token, res.data.qr_url, true)
+        await generateQrCard(res.data.table, res.data.qr_url, true)
       }
 
       await loadTables()
       triggerRefresh()
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Lỗi khi tạo bàn mới')
+      setDialogError(err instanceof Error ? err.message : 'Lỗi khi tạo bàn mới')
     } finally {
       setIsSubmittingNewTable(false)
     }
   }
 
   const handleStartEditTable = (table: AdminTableItem) => {
+    setDialogError(null)
+    setStaleTable(false)
     setEditingTable(table)
     setEditTableCode(table.code)
     setEditTableName(table.name)
@@ -375,13 +408,14 @@ export const AdminTablesPage: FC = () => {
 
   const handleUpdateTable = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!editingTable) return
+    if (!editingTable || staleTable || isSubmittingEditTable) return
     if (!editTableCode.trim() || !editTableName.trim()) {
-      alert('Vui lòng nhập đầy đủ mã bàn và tên bàn')
+      setDialogError('Vui lòng nhập đầy đủ mã bàn và tên bàn.')
       return
     }
 
     setIsSubmittingEditTable(true)
+    setDialogError(null)
     try {
       await adminApi.patch(`/tables/${editingTable.id}`, {
         code: editTableCode.trim().toUpperCase(),
@@ -397,18 +431,39 @@ export const AdminTablesPage: FC = () => {
       triggerRefresh()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        alert('Xung đột phiên bản: Thông tin bàn đã bị sửa đổi ở nơi khác. Đang tải lại.')
+        setStaleTable(true)
+        setDialogError('Thông tin bàn vừa thay đổi. Tải thông tin mới trước khi chỉnh sửa tiếp.')
         await loadTables()
       } else {
-        alert(err instanceof Error ? err.message : 'Lỗi khi cập nhật bàn')
+        setDialogError(err instanceof Error ? err.message : 'Lỗi khi cập nhật bàn')
       }
     } finally {
       setIsSubmittingEditTable(false)
     }
   }
 
-  const handlePrintTentCard = () => {
-    window.print()
+  const handlePrintTentCard = async () => {
+    if (!printCard.current) return
+    const frame = document.createElement('iframe')
+    frame.title = 'In thẻ bàn'
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0'
+    document.body.appendChild(frame)
+    const printDocument = frame.contentDocument
+    const printWindow = frame.contentWindow
+    if (!printDocument || !printWindow) {
+      frame.remove()
+      return
+    }
+    printDocument.title = `Tiger 345 · ${tentCardModal?.tableName || 'Thẻ bàn'}`
+    const stylesheet = printDocument.createElement('style')
+    stylesheet.textContent = 'body{font:16px sans-serif;text-align:center;padding:12mm}img{width:62mm;height:62mm}h2{font-size:16px}'
+    printDocument.head.appendChild(stylesheet)
+    printDocument.body.appendChild(printCard.current.cloneNode(true))
+    await printDocument.querySelector('img')?.decode().catch(() => {})
+    printWindow.addEventListener('afterprint', () => frame.remove(), { once: true })
+    printWindow.focus()
+    printWindow.print()
+    window.setTimeout(() => frame.remove(), 60000)
   }
 
   const handleDownloadQrPng = () => {
@@ -419,85 +474,114 @@ export const AdminTablesPage: FC = () => {
     link.click()
   }
 
+  const occupiedCount = tables.filter(table => table.current_visit_id).length
+  const latestEditingTable = tables.find(table => table.id === editingTable?.id)
+  const closeBlockedReason = visitDetail?.unpaid_summary.unpaid_orders_count
+    ? 'Hãy thanh toán các đơn còn nợ trước khi đóng bàn.'
+    : visitDetail?.unpaid_summary.active_orders_count
+      ? 'Còn đơn chưa hoàn tất. Mở từng đơn để xử lý trước khi đóng bàn.'
+      : visitDetail?.orders.some(order => order.payment_status === 'paid' && ['cancelled', 'rejected'].includes(order.status))
+        ? 'Còn đơn cần hoàn tiền. Mở đơn để ghi nhận hoàn tiền trước khi đóng bàn.'
+        : null
+  const visibleTables = tables.filter(table => {
+    if (tableView === 'open') return Boolean(table.current_visit_id)
+    if (tableView === 'empty') return table.active && !table.current_visit_id
+    if (tableView === 'inactive') return !table.active
+    return true
+  })
+
   if (isLoading && tables.length === 0) {
     return <AdminLoading variant="block" label="Đang tải sơ đồ bàn ăn..." />
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-4 max-w-5xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#171a17]">
-            Quản lý Bàn &amp; Mã QR (Tables &amp; QR Tent Cards)
+            Quản lý Bàn &amp; Mã QR
           </h1>
-          <p className="text-xs text-[#787979] mt-1">
-            Quản lý sơ đồ bàn, mở/đóng phiên khách (visit), xoay vòng mã QR bảo mật và in thẻ bàn
-          </p>
+          <p className="text-sm text-[#5c5e63] mt-1">{occupiedCount} bàn đang phục vụ · {tables.length} bàn</p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="px-3 py-1.5 bg-white border border-[#e2e3e3] rounded-xl text-xs text-[#5c5e63] font-medium shadow-2xs">
-            Tổng số: <strong className="text-[#171a17] font-mono font-bold">{tables.length}</strong> bàn
-          </span>
           <button
             type="button"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="elera-btn-primary gap-1.5 shadow-xs"
+            onClick={() => {
+              setDialogError(null)
+              setIsCreateModalOpen(true)
+            }}
+            className="elera-btn-primary min-h-11 gap-1.5 shadow-xs flex-1"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Thêm Bàn Mới</span>
+            <span>Thêm bàn mới</span>
           </button>
         </div>
       </div>
-      {/* Tables Grid */}
-      {error ? (
-        <div className="py-12 text-center bg-white border border-slate-200 rounded-xl p-6">
-          <p className="text-xs text-rose-600 mb-3">{error}</p>
+      <div role="group" aria-label="Lọc theo trạng thái bàn" className="flex flex-wrap gap-2">
+        {([
+          ['all', 'Tất cả'],
+          ['open', 'Có khách'],
+          ['empty', 'Bàn trống'],
+          ['inactive', 'Tạm ngưng'],
+        ] as const).map(([view, label]) => (
+          <button key={view} type="button" aria-pressed={tableView === view} onClick={() => setTableView(view)}
+            className={`elera-filter-chip min-h-11 ${tableView === view ? 'selected' : ''}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
+          <p className="text-sm text-rose-800">{error}</p>
           <button
             type="button"
             onClick={loadTables}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 rounded-lg"
+            className="elera-btn-secondary"
           >
             Tải lại
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {tables.map((table) => {
+      )}
+      {visibleTables.length === 0 && !error && (
+        <p className="rounded-2xl border border-[#e2e3e3] bg-white p-6 text-center text-sm text-[#5c5e63]">
+          {tables.length === 0 ? 'Chưa có bàn.' : 'Không có bàn ở trạng thái này.'}
+        </p>
+      )}
+      {visibleTables.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {visibleTables.map((table) => {
             const isOccupied = Boolean(table.current_visit_id)
             const isActing = actionLoadingId === table.id
 
             return (
-              <div
+              <article
                 key={table.id}
-                className={`rounded-2xl border p-5 flex flex-col justify-between transition ${
+                aria-label={table.name}
+                className={`min-w-0 rounded-2xl border p-4 flex flex-col justify-between transition-colors ${
                   isOccupied
                     ? 'bg-[#fafef8] border-[#7cd56e]/50 ring-1 ring-[#7cd56e]/20 shadow-sm'
                     : 'bg-white border-[#e2e3e3] hover:border-[#7cd56e] shadow-sm'
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-mono font-bold text-[#171a17] bg-[#f6f5f3] px-2 py-0.5 rounded-lg border border-[#e2e3e3] uppercase">
                           {table.code}
                         </span>
-                        {!table.active && (
-                          <span className="text-[10px] bg-[#edece9] text-[#787979] px-1.5 py-0.5 rounded">
-                            Tạm ngưng
-                          </span>
-                        )}
                       </div>
-                      <h3 className="text-base font-bold text-[#171a17] mt-1.5">
+                      <h3 className="text-base font-bold text-[#171a17] mt-1.5 wrap-anywhere">
                         {table.name}
                       </h3>
-                      <p className="text-[11px] text-[#787979] mt-0.5">
-                        {table.area_name ? `Khu vực: ${table.area_name}` : 'Khu vực chung'}
+                      <p className="text-xs text-[#5c5e63] mt-0.5">
+                        {table.area_name || 'Khu vực chung'}{table.capacity != null ? ` · ${table.capacity} khách` : ''}
                       </p>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1.5">
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           isOccupied
@@ -505,12 +589,12 @@ export const AdminTablesPage: FC = () => {
                             : 'bg-[#f2f2ef] text-[#5c5e63] border border-[#dedfdb]'
                         }`}
                       >
-                        {isOccupied ? 'Có khách' : 'Bàn trống'}
+                        {isOccupied ? 'Có khách' : table.active ? 'Bàn trống' : 'Tạm ngưng'}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleStartEditTable(table)}
-                        className="text-[11px] text-[#787979] hover:text-[#171a17] underline"
+                        className="elera-btn-secondary min-h-11"
                       >
                         Sửa bàn
                       </button>
@@ -518,8 +602,8 @@ export const AdminTablesPage: FC = () => {
                   </div>
 
                   {isOccupied && (
-                    <div className="mt-4 pt-3 border-t border-[#e2e3e3] space-y-1.5 text-xs">
-                      <div className="flex justify-between text-[#787979]">
+                    <div className="mt-3 pt-3 border-t border-[#e2e3e3] space-y-1.5 text-sm">
+                      <div className="flex flex-wrap justify-between gap-1 text-[#5c5e63]">
                         <span>Đơn chưa trả:</span>
                         <span
                           className={`font-semibold font-mono ${
@@ -548,15 +632,15 @@ export const AdminTablesPage: FC = () => {
                   )}
                 </div>
 
-                <div className="mt-5 pt-3 border-t border-[#e2e3e3] space-y-2">
+                <div className="mt-4 pt-3 border-t border-[#e2e3e3] space-y-2">
                   {!isOccupied ? (
                     <button
                       type="button"
                       onClick={() => handleOpenVisit(table)}
-                      disabled={isActing}
-                      className="elera-btn-primary w-full h-8 text-xs font-semibold gap-1.5 shadow-xs"
+                      disabled={!table.active || actionLoadingId !== null}
+                      className="elera-btn-primary w-full min-h-11 text-xs font-semibold gap-1.5 shadow-xs disabled:opacity-50"
                     >
-                      {isActing ? 'Đang mở bàn...' : 'Mở bàn (Bắt đầu phiên)'}
+                      {isActing ? 'Đang mở bàn...' : 'Mở bàn'}
                     </button>
                   ) : (
                     <div className="w-full flex flex-col gap-2">
@@ -564,16 +648,16 @@ export const AdminTablesPage: FC = () => {
                         type="button"
                         onClick={() => handleOpenSettleVisit(table)}
                         aria-label={`Chi tiết và thanh toán bàn ${table.name}`}
-                        className="elera-btn-accent w-full h-8 text-xs font-semibold gap-1.5 shadow-xs"
+                        className="elera-btn-accent w-full min-h-11 text-xs font-semibold gap-1.5 shadow-xs"
                       >
-                        <span>💳 Chi tiết &amp; Thanh toán phiên</span>
+                        <CreditCard className="size-4" aria-hidden="true" /> Chi tiết &amp; thanh toán
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleCloseVisit(table)}
-                        disabled={isActing || table.unpaid_orders_count > 0}
-                        className={`w-full py-1.5 px-3 rounded-xl font-medium text-xs transition ${
+                        disabled={actionLoadingId !== null || table.unpaid_orders_count > 0}
+                        className={`w-full min-h-11 py-1.5 px-3 rounded-xl font-medium text-xs transition-colors ${
                           table.unpaid_orders_count > 0
                             ? 'bg-[#edece9] text-[#8a8f89] cursor-not-allowed border border-[#dedfdb]'
                             : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
@@ -598,25 +682,29 @@ export const AdminTablesPage: FC = () => {
                         onClick={() => {
                           const baseUrl = window.location.origin
                           const fullQrUrl = `${baseUrl}/table/${table.active_qr_token}`
-                          generateQrCard(table, table.active_qr_token!, fullQrUrl, false)
+                          void generateQrCard(table, fullQrUrl, false)
                         }}
-                        className="elera-btn-secondary flex-1 h-7 text-xs font-medium text-center"
+                        className="elera-btn-secondary flex-1 min-h-11 text-xs font-medium text-center"
                         title="Xem mã QR & in thẻ bàn hiện tại"
                       >
-                        📱 Xem mã QR
+                        <QrCode className="size-4 shrink-0" aria-hidden="true" /> Xem mã QR
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => setRotateConfirmTable(table)}
-                      className="elera-btn-secondary flex-1 h-7 text-xs font-medium text-center"
+                      onClick={() => {
+                        setDialogError(null)
+                        setStaleTable(false)
+                        setRotateConfirmTable(table)
+                      }}
+                      className="elera-btn-secondary flex-1 min-h-11 text-xs font-medium text-center"
                       title="Tạo mã QR bảo mật mới (vô hiệu hóa mã cũ)"
                     >
-                      🔄 Đổi mã QR
+                      <RotateCw className="size-4 shrink-0" aria-hidden="true" /> Đổi mã QR
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             )
           })}
         </div>
@@ -625,17 +713,19 @@ export const AdminTablesPage: FC = () => {
       {/* Rotate QR Confirmation Modal */}
       {rotateConfirmTable && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="rotate-qr-title" className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span className="text-amber-500">⚠️</span> Xác nhận Đổi mã QR ({rotateConfirmTable.name})
+              <h3 id="rotate-qr-title" className="text-base font-bold text-slate-900">
+                Đổi mã QR · {rotateConfirmTable.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setRotateConfirmTable(null)}
-                className="text-slate-500 hover:text-slate-900"
+                aria-label="Đóng"
+                disabled={isRotating}
+                className="elera-icon-btn shrink-0 min-h-11 min-w-11"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -645,34 +735,34 @@ export const AdminTablesPage: FC = () => {
                 <strong>{rotateConfirmTable.name} ({rotateConfirmTable.code})</strong>.
               </p>
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 text-[11px]">
-                <p className="font-semibold text-amber-600 mb-1">Quy tắc Invariant V07 (QR Lifecycle):</p>
                 <ul className="list-disc list-inside space-y-0.5">
-                  <li>Tất cả thẻ bàn in mã QR cũ sẽ bị vô hiệu hóa ngay lập tức.</li>
-                  <li>Nếu bàn đang có khách ngồi, capability epoch sẽ được nâng lên, yêu cầu khách quét mã mới.</li>
-                  <li>Token mới chỉ hiển thị duy nhất một lần tại màn hình tiếp theo.</li>
+                  <li>Mã trên thẻ bàn cũ sẽ hết hiệu lực ngay.</li>
+                  <li>Khách đang ngồi tại bàn cần quét lại mã mới.</li>
+                  <li>Lưu hoặc in mã mới ngay sau khi tạo.</li>
                 </ul>
               </div>
             </div>
 
+            {dialogError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>}
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setRotateConfirmTable(null)}
                 disabled={isRotating}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                className="elera-btn-secondary min-h-11"
               >
                 Hủy bỏ
               </button>
               <button
                 type="button"
                 onClick={handleConfirmRotateQr}
-                disabled={isRotating}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition flex items-center gap-1.5"
+                disabled={isRotating || staleTable}
+                className="elera-btn-primary min-h-11"
               >
                 {isRotating && (
                   <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 )}
-                <span>Xác nhận Đổi & In mã mới</span>
+                <span>Xác nhận đổi mã</span>
               </button>
             </div>
           </div>
@@ -682,29 +772,28 @@ export const AdminTablesPage: FC = () => {
       {/* Printable QR Tent Card Modal */}
       {tentCardModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-lg shadow-2xl space-y-5">
+          <div role="dialog" aria-modal="true" aria-labelledby="table-qr-title" className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 id="table-qr-title" className="text-base font-bold text-slate-900">
                   Mã QR / Liên kết gọi món ({tentCardModal.tableName})
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Thẻ Đặt Bàn Mã QR (Table Tent Card) - In thẻ bàn để khách quét gọi món
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setTentCardModal(null)}
-                className="text-slate-500 hover:text-slate-900 text-lg p-1"
+                aria-label="Đóng"
+                className="elera-icon-btn shrink-0 min-h-11 min-w-11"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
             {/* Printable Tent Card View */}
             <div
               id="printable-tent-card"
-              className="bg-white text-stone-900 rounded-xl p-6 shadow-md flex flex-col items-center text-center space-y-3 border border-stone-200"
+              ref={printCard}
+              className="bg-white text-stone-900 rounded-xl p-4 flex flex-col items-center text-center space-y-3 border border-stone-200"
             >
               <div className="space-y-0.5">
                 <span className="text-[10px] uppercase tracking-widest font-black text-amber-600">
@@ -723,7 +812,7 @@ export const AdminTablesPage: FC = () => {
                 <img
                   src={tentCardModal.qrDataUrl}
                   alt={`QR bàn ${tentCardModal.tableName}`}
-                  className="w-56 h-56 object-contain"
+                  className="w-44 sm:w-56 aspect-square max-w-full object-contain"
                 />
               </div>
 
@@ -736,14 +825,11 @@ export const AdminTablesPage: FC = () => {
                 </p>
               </div>
 
-              <div className="pt-2 border-t border-stone-100 w-full text-[9px] font-mono text-stone-400">
-                tiger345.com • Hotline: 0987.654.321
-              </div>
             </div>
 
             {tentCardModal.isOneTimeToken && (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 text-[11px] leading-relaxed">
-                <strong>Lưu ý bảo mật (Invariant V07):</strong> Mã liên kết này chỉ hiển thị duy nhất một lần. Hệ thống chỉ lưu SHA-256 hash của token trong cơ sở dữ liệu. Vui lòng in hoặc lưu ngay lúc này.
+                Mã chỉ hiện trong lần này. Hãy tải ảnh hoặc in thẻ trước khi đóng.
               </div>
             )}
 
@@ -755,26 +841,26 @@ export const AdminTablesPage: FC = () => {
               <a
                 href={tentCardModal.qrUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="text-xs font-semibold text-amber-600 hover:text-amber-700 underline"
               >
                 Mở thử trang gọi món ↗
               </a>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleDownloadQrPng}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition"
+                  className="elera-btn-secondary min-h-11"
                 >
                   Tải ảnh QR (PNG)
                 </button>
                 <button
                   type="button"
                   onClick={handlePrintTentCard}
-                  className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition shadow-xs flex items-center gap-1"
+                  className="elera-btn-primary min-h-11"
                 >
-                  <span>🖨️ In Thẻ Bàn (Print)</span>
+                  In thẻ bàn
                 </button>
               </div>
             </div>
@@ -785,55 +871,61 @@ export const AdminTablesPage: FC = () => {
       {/* Create Table Modal */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="new-table-title" className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Thêm Bàn Mới</h3>
+              <h3 id="new-table-title" className="text-base font-bold text-slate-900">Thêm bàn mới</h3>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-slate-500 hover:text-slate-900"
+                aria-label="Đóng"
+                disabled={isSubmittingNewTable}
+                className="elera-icon-btn min-h-11 min-w-11 shrink-0"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleCreateTable} className="space-y-4">
+              {dialogError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>}
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="newTableCode" className="block text-xs font-medium text-slate-600 mb-1">
                   Mã bàn (Code) <span className="text-amber-600">*</span>
                 </label>
                 <input
+                  id="newTableCode"
                   type="text"
                   required
                   placeholder="VD: T01, VIP1, SAN_VUON_2"
                   value={newTableCode}
                   onChange={(e) => setNewTableCode(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 uppercase font-mono focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 uppercase font-mono focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="newTableName" className="block text-xs font-medium text-slate-600 mb-1">
                   Tên hiển thị <span className="text-amber-600">*</span>
                 </label>
                 <input
+                  id="newTableName"
                   type="text"
                   required
                   placeholder="VD: Bàn 01, Bàn VIP Sông Đà"
                   value={newTableName}
                   onChange={(e) => setNewTableName(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="newTableAreaId" className="block text-xs font-medium text-slate-600 mb-1">
                   Khu vực chỗ ngồi
                 </label>
                 <select
+                  id="newTableAreaId"
                   value={newTableAreaId}
                   onChange={(e) => setNewTableAreaId(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500"
                 >
                   <option value="">-- Chọn khu vực (tùy chọn) --</option>
                   {seatingAreas.map((area) => (
@@ -848,21 +940,22 @@ export const AdminTablesPage: FC = () => {
                 <label htmlFor="newTableCapacity" className="block text-xs font-medium text-slate-600 mb-1">Sức chứa (khách)</label>
                 <input id="newTableCapacity" type="number" min="1" max="30" step="1" value={newTableCapacity}
                   onChange={(event) => setNewTableCapacity(event.target.value)} placeholder="Chưa xác minh"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500" />
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500" />
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+                  disabled={isSubmittingNewTable}
+                  className="elera-btn-secondary min-h-11"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingNewTable}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+                  className="elera-btn-primary min-h-11"
                 >
                   {isSubmittingNewTable && (
                     <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -878,55 +971,66 @@ export const AdminTablesPage: FC = () => {
       {/* Edit Table Modal */}
       {editingTable && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-table-title" className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 id="edit-table-title" className="text-base font-bold text-slate-900">
                 Chỉnh sửa {editingTable.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingTable(null)}
-                className="text-slate-500 hover:text-slate-900"
+                aria-label="Đóng"
+                disabled={isSubmittingEditTable}
+                className="elera-icon-btn min-h-11 min-w-11 shrink-0"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleUpdateTable} className="space-y-4">
+              {dialogError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>}
+              {staleTable && latestEditingTable && latestEditingTable.version !== editingTable.version && (
+                <button type="button" className="elera-btn-secondary" onClick={() => handleStartEditTable(latestEditingTable)}>
+                  Tải thông tin mới
+                </button>
+              )}
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="editTableCode" className="block text-xs font-medium text-slate-600 mb-1">
                   Mã bàn (Code) <span className="text-amber-600">*</span>
                 </label>
                 <input
+                  id="editTableCode"
                   type="text"
                   required
                   value={editTableCode}
                   onChange={(e) => setEditTableCode(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 uppercase font-mono focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 uppercase font-mono focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="editTableName" className="block text-xs font-medium text-slate-600 mb-1">
                   Tên hiển thị <span className="text-amber-600">*</span>
                 </label>
                 <input
+                  id="editTableName"
                   type="text"
                   required
                   value={editTableName}
                   onChange={(e) => setEditTableName(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="editTableAreaId" className="block text-xs font-medium text-slate-600 mb-1">
                   Khu vực chỗ ngồi
                 </label>
                 <select
+                  id="editTableAreaId"
                   value={editTableAreaId}
                   onChange={(e) => setEditTableAreaId(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500"
                 >
                   <option value="">-- Không phân khu --</option>
                   {seatingAreas.map((area) => (
@@ -941,10 +1045,10 @@ export const AdminTablesPage: FC = () => {
                 <label htmlFor="editTableCapacity" className="block text-xs font-medium text-slate-600 mb-1">Sức chứa (khách)</label>
                 <input id="editTableCapacity" type="number" min="1" max="30" step="1" value={editTableCapacity}
                   onChange={(event) => setEditTableCapacity(event.target.value)} placeholder="Chưa xác minh"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500" />
+                  className="w-full bg-white border border-slate-200 rounded-xl min-h-11 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-amber-500" />
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              <label htmlFor="editTableActive" className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
                 <input
                   type="checkbox"
                   id="editTableActive"
@@ -952,23 +1056,22 @@ export const AdminTablesPage: FC = () => {
                   onChange={(e) => setEditTableActive(e.target.checked)}
                   className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
                 />
-                <label htmlFor="editTableActive" className="text-xs text-slate-600">
-                  Bàn đang hoạt động (cho phép khách ngồi & phục vụ)
-                </label>
-              </div>
+                Bàn đang hoạt động
+              </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setEditingTable(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+                  disabled={isSubmittingEditTable}
+                  className="elera-btn-secondary min-h-11"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingEditTable}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+                  disabled={isSubmittingEditTable || staleTable}
+                  className="elera-btn-primary min-h-11"
                 >
                   {isSubmittingEditTable && (
                     <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -983,12 +1086,12 @@ export const AdminTablesPage: FC = () => {
 
       {/* Settle Visit & Detail Modal */}
       {selectedVisitTable && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 font-sans">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-6 font-sans">
+          <div role="dialog" aria-modal="true" aria-labelledby="table-visit-title" className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl w-full max-w-3xl max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <h2 className="text-lg font-bold text-amber-600">
+            <div className="px-4 sm:px-6 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 id="table-visit-title" className="text-base sm:text-lg font-bold text-[#171a17] wrap-anywhere">
                   {`Phiên phục vụ: ${selectedVisitTable.name} (${selectedVisitTable.code})`}
                 </h2>
                 {visitDetail && (
@@ -999,18 +1102,17 @@ export const AdminTablesPage: FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedVisitTable(null)
-                  setVisitDetail(null)
-                }}
-                className="text-slate-500 hover:text-slate-900 p-1 rounded-lg hover:bg-slate-100 transition"
+                onClick={dismissVisit}
+                disabled={isSettling || isClosingVisit}
+                aria-label="Đóng chi tiết phiên bàn"
+                className="elera-icon-btn min-h-11 min-w-11 shrink-0"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
               {isLoadingVisit && !visitDetail && (
                 <div className="py-20 flex flex-col items-center justify-center">
                   <div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mb-3" />
@@ -1019,13 +1121,18 @@ export const AdminTablesPage: FC = () => {
               )}
 
               {visitError && (
-                <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-600">
+                <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-800">
                   {visitError}
                 </div>
               )}
+              {visitError && !isLoadingVisit && selectedVisitTable.current_visit_id && (
+                <button type="button" className="elera-btn-secondary" onClick={() => void loadVisitDetail(selectedVisitTable.current_visit_id!)}>
+                  Tải lại phiên bàn
+                </button>
+              )}
 
               {visitSuccess && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700">
+                <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800">
                   {visitSuccess}
                 </div>
               )}
@@ -1082,13 +1189,14 @@ export const AdminTablesPage: FC = () => {
                             key={order.id}
                             className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2"
                           >
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center space-x-2">
-                                <span className="font-mono font-bold text-amber-600">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Link to={`/admin/orders?orderId=${encodeURIComponent(order.id)}`}
+                                  className="inline-flex min-h-11 items-center font-mono font-bold text-amber-800 underline underline-offset-2">
                                   {order.code}
-                                </span>
+                                </Link>
                                 <span className="text-[10px] px-2 py-0.5 rounded font-bold uppercase bg-slate-100 text-slate-600">
-                                  {order.status}
+                                  {orderStatusLabels[order.status]}
                                 </span>
                                 <span
                                   className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
@@ -1135,11 +1243,10 @@ export const AdminTablesPage: FC = () => {
                     {visitDetail.unpaid_summary.unpaid_orders_count > 0 ? (
                       <div className="p-4 bg-slate-50 border border-amber-200 rounded-xl space-y-3">
                         <h4 className="text-xs font-bold text-amber-600 uppercase tracking-wider">
-                          Thanh toán toàn bộ phiên (Settle Visit - Invariant V18)
+                          Thanh toán toàn bộ phiên
                         </h4>
                         <p className="text-[11px] text-slate-500 leading-relaxed">
-                          Dine-in thanh toán toàn bộ các đơn chưa thanh toán trong phiên cùng một lúc
-                          (không hỗ trợ thanh toán lẻ từng món).
+                          Xác nhận một lần cho tất cả đơn chưa thanh toán của bàn.
                         </p>
 
                         <div>
@@ -1148,7 +1255,7 @@ export const AdminTablesPage: FC = () => {
                           </span>
                           <div className="grid grid-cols-2 gap-2">
                             <label
-                              className={`flex items-center justify-center gap-2 py-2 px-3 text-xs font-bold rounded-lg border cursor-pointer transition ${
+                              className={`flex items-center justify-center gap-2 min-h-11 py-2 px-2 text-xs font-bold rounded-lg border cursor-pointer transition ${
                                 settleMethod === 'cash'
                                   ? 'bg-amber-500 text-white border-amber-500'
                                   : 'bg-white text-slate-600 border-slate-200 hover:border-amber-500'
@@ -1162,10 +1269,10 @@ export const AdminTablesPage: FC = () => {
                                 onChange={() => setSettleMethod('cash')}
                                 className="text-amber-600 focus:ring-amber-500"
                               />
-                              <span>💵 Tiền mặt (Cash)</span>
+                              <span>Tiền mặt</span>
                             </label>
                             <label
-                              className={`flex items-center justify-center gap-2 py-2 px-3 text-xs font-bold rounded-lg border cursor-pointer transition ${
+                              className={`flex items-center justify-center gap-2 min-h-11 py-2 px-2 text-xs font-bold rounded-lg border cursor-pointer transition ${
                                 settleMethod === 'bank_transfer'
                                   ? 'bg-amber-500 text-white border-amber-500'
                                   : 'bg-white text-slate-600 border-slate-200 hover:border-amber-500'
@@ -1179,7 +1286,7 @@ export const AdminTablesPage: FC = () => {
                                 onChange={() => setSettleMethod('bank_transfer')}
                                 className="text-amber-600 focus:ring-amber-500"
                               />
-                              <span>🏦 Chuyển khoản (Bank)</span>
+                              <span>Chuyển khoản</span>
                             </label>
                           </div>
                         </div>
@@ -1187,8 +1294,8 @@ export const AdminTablesPage: FC = () => {
                         <button
                           type="button"
                           onClick={handleSettleVisit}
-                          disabled={isSettling}
-                          className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          disabled={isSettling || isLoadingVisit}
+                          className="min-h-11 w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
                           {isSettling ? (
                             <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1201,15 +1308,14 @@ export const AdminTablesPage: FC = () => {
                       </div>
                     ) : (
                       <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                        <div className="flex items-center space-x-2 text-emerald-600 text-xs font-bold">
-                          <span>✓ Tất cả đơn hàng trong phiên đã được thanh toán đầy đủ.</span>
-                        </div>
-
+                        <p className={closeBlockedReason ? 'text-sm text-amber-900' : 'text-sm text-emerald-800'}>
+                          {closeBlockedReason || 'Bàn đã sẵn sàng kết thúc phục vụ.'}
+                        </p>
                         <button
                           type="button"
                           onClick={handleCloseVisitFromModal}
-                          disabled={isClosingVisit}
-                          className="w-full py-2.5 px-4 bg-rose-800 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          disabled={Boolean(closeBlockedReason) || isClosingVisit || isLoadingVisit}
+                          className="min-h-11 w-full py-2.5 px-4 bg-rose-800 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
                           {isClosingVisit ? (
                             <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1228,11 +1334,9 @@ export const AdminTablesPage: FC = () => {
             <div className="px-6 py-3 bg-white border-t border-slate-200 flex justify-end">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedVisitTable(null)
-                  setVisitDetail(null)
-                }}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg border border-slate-300 transition"
+                onClick={dismissVisit}
+                disabled={isSettling || isClosingVisit}
+                className="elera-btn-secondary"
               >
                 Đóng
               </button>

@@ -9,6 +9,7 @@
  * null so the orchestrator can finish the turn unchanged.
  */
 
+import { readEnv } from '../../environment.ts'
 import { withToolTimeout } from '../tool-registry.ts'
 import { loadKnowledgeSnapshot } from '../knowledge-repository.ts'
 import { getMenuSnapshot, snapshotAllergenProfiles, snapshotServingProfiles } from '../menu/domain.ts'
@@ -81,7 +82,7 @@ export async function loadMainContext(
     const foods = allergy[1].split(/[,/]|\s+(?:và|and)\s+/iu).map((v) => v.trim().slice(0, 120)).filter(Boolean)
     next.constraints.allergies = mergeConstraints(next.constraints.allergies, foods, true)
   }
-  if (!faq && !accountRead && record.actor.authenticated_user_id && process.env.CONCIERGE_MEMORY_DISABLED !== 'true') {
+  if (!faq && !accountRead && record.actor.authenticated_user_id && readEnv('CONCIERGE_MEMORY_DISABLED') !== 'true') {
     const repository = createConciergeV2MemoryRepository(pool, { role: 'customer', userId: record.actor.authenticated_user_id })
     const memory = await retrieveSelectiveMemory({ message, actor: record.actor, repository, currentSessionConstraints: [...next.constraints.allergies, ...next.constraints.dislikes] })
     const currentConstraints = new Set((['preferences', 'dislikes', 'allergies'] as const).filter((key) => next.constraints[key].length))

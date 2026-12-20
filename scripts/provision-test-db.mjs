@@ -85,6 +85,12 @@ async function provisionMarker() {
     `)
 
     await client.query(`
+      ALTER TABLE public._test_isolation_marker ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL PRIVILEGES ON TABLE public._test_isolation_marker FROM PUBLIC, anon, authenticated;
+      GRANT ALL PRIVILEGES ON TABLE public._test_isolation_marker TO service_role, postgres;
+    `)
+
+    await client.query(`
       INSERT INTO public._test_isolation_marker (id, environment, is_isolated_test_db, instance_identity, database_name)
       VALUES ('TIGER_345_TEST_ISOLATION_MARKER', $1, true, $2, $3)
       ON CONFLICT (id) DO UPDATE SET

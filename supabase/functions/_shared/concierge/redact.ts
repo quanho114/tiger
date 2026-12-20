@@ -15,7 +15,8 @@ const RE_PHONE = /(?:\+84|0)(?:[2-9]\d{8}|[2-9]\d{1}[.\s-]\d{3}[.\s-]\d{4}|[2-9]
 const RE_EMAIL = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g
 const RE_JWT = /eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}/g
 const RE_BEARER = /Bearer\s+[a-zA-Z0-9._~+/-]+=*/gi
-const RE_SESSION_TOKEN = /\b(?:tok|sess)_[a-zA-Z0-9_-]{8,}\b/g
+const RE_SESSION_TOKEN = /\b(?:tok|sess|csc|cct)_[a-zA-Z0-9_-]{8,}\b/g
+const RE_API_KEY = /\b(?:sk-(?:proj-|ant-|live-)?[a-zA-Z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})\b/g
 const RE_ADDRESS = /(?:Số\s+\d+[^,.\n]+(?:,\s*(?:Phường|Xã|Quận|Huyện|Thị xã|Thị trấn|TP(?:\.|\b)|Thành phố|Tỉnh)[^,.\n]*(?:\.[a-zA-Z]+)?)+)/gi
 const RE_STREET_ADDRESS = /(?:Số\s+\d+[^,.\n]*(?:Đường|Phố|Hẻm|Ngõ)[^,.\n]*)/gi
 const RE_THOUGHT_TAGS = /<(?:thought|reasoning)>[\s\S]*?<\/(?:thought|reasoning)>/gi
@@ -33,10 +34,11 @@ export function redactPii(text: string | null | undefined): string {
   // 1. Strip hidden reasoning completely
   sanitized = sanitized.replace(RE_THOUGHT_TAGS, '')
 
-  // 2. Redact auth and session tokens
+  // 2. Redact auth, session capabilities, and provider API keys
   sanitized = sanitized.replace(RE_BEARER, 'Bearer [REDACTED_TOKEN]')
   sanitized = sanitized.replace(RE_JWT, '[REDACTED_TOKEN]')
   sanitized = sanitized.replace(RE_SESSION_TOKEN, '[REDACTED_TOKEN]')
+  sanitized = sanitized.replace(RE_API_KEY, '[REDACTED_SECRET]')
 
   // 3. Redact phone numbers
   sanitized = sanitized.replace(RE_PHONE, '[REDACTED_PHONE]')
@@ -70,8 +72,24 @@ export function redactObject<T>(value: T): T {
   if (typeof value === 'object') {
     const result: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value)) {
-      // Sensitive key name exact matching
-      if (['token', 'jwt', 'secret', 'password', 'authorization'].includes(k.toLowerCase())) {
+      const lowerKey = k.toLowerCase()
+      if (
+        [
+          'token',
+          'jwt',
+          'secret',
+          'password',
+          'authorization',
+          'api_key',
+          'apikey',
+          'x-api-key',
+          'x-goog-api-key',
+          'session_capability',
+          'visit_capability',
+          'claim_secret',
+          'ticket',
+        ].includes(lowerKey)
+      ) {
         result[k] = '[REDACTED_SECRET]'
       } else {
         result[k] = redactObject(v)

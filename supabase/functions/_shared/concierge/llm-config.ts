@@ -12,6 +12,7 @@
 import type pg from 'pg'
 import { ConciergeLlmOrchestrator, type LlmProvider } from './llm.ts'
 import { AppError } from '../errors.ts'
+import { decryptSecret } from '../crypto.ts'
 import { validateProviderBaseUrl } from './provider-url.ts'
 
 export interface DbLlmConfig {
@@ -46,7 +47,8 @@ export async function loadDbLlmConfig(pool?: pg.Pool): Promise<DbLlmConfig | nul
     const provider: LlmProvider = VALID_PROVIDERS.includes(row.provider) ? row.provider : 'stub'
     if (provider === 'stub') return null
 
-    const apiKey = typeof row.api_key === 'string' ? row.api_key.trim() : ''
+    const rawApiKey = typeof row.api_key === 'string' ? row.api_key.trim() : ''
+    const apiKey = rawApiKey ? decryptSecret(rawApiKey).trim() : ''
     if (!apiKey) return null
 
     const model = typeof row.model === 'string' ? row.model.trim() : ''

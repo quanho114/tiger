@@ -52,9 +52,12 @@ export interface ApiErrorEnvelope {
 
 export type ApiResponseEnvelope<T> = ApiSuccessEnvelope<T> | ApiErrorEnvelope
 
+export type AdminRole = 'owner' | 'manager' | 'staff'
+
 export interface AuthActor {
   role: 'guest' | 'customer' | 'admin'
   userId: string | null
   email?: string
   displayName?: string
+  adminRole?: AdminRole
 }

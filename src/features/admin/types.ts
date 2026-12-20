@@ -187,10 +187,16 @@ export interface AdminMenuItem {
   id: string
   category_id: string
   category_name?: string
+  category_active?: boolean
   name: string
   slug: string
   description: string
   price_vnd: number
+  pricing_mode?: 'fixed' | 'range' | 'market' | 'unknown'
+  price_min?: number | null
+  price_max?: number | null
+  image_source?: 'restaurant' | 'illustration' | 'none'
+  review_note?: string | null
   image_path?: string | null
   published: boolean
   available: boolean

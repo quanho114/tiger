@@ -5,6 +5,8 @@ import {
   CalendarCheck,
   Heart,
   Clock,
+  MapPin,
+  Phone,
   ArrowRight,
   AlertCircle,
   Loader2,
@@ -159,6 +161,61 @@ export function AccountOverviewPage() {
           </div>
         </div>
       </div>
+
+      {/* Restaurant information belongs with the customer's account hub. */}
+      <section
+        aria-labelledby="restaurant-info-title"
+        className="rounded-2xl border border-[#d2b68c]/45 bg-gradient-to-br from-[#fffdf9] to-[#fff7e9] p-5 shadow-xs"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#a25a00]">
+              Tiger 345
+            </p>
+            <h2 id="restaurant-info-title" className="mt-1 text-base font-bold text-slate-900">
+              Thông tin nhà hàng
+            </h2>
+          </div>
+          <span className="rounded-full bg-[#234386]/8 px-3 py-1 text-[11px] font-semibold text-[#234386]">
+            Bếp ấm, món ngon
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400">Giờ mở cửa</p>
+              <p className="mt-0.5 text-xs font-semibold text-slate-700">10:00 – 22:30</p>
+              <p className="text-[11px] text-slate-500">Thứ 2 – Chủ Nhật</p>
+            </div>
+          </div>
+          <Link
+            to="/location"
+            className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 transition-colors hover:bg-white"
+          >
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400">Địa chỉ</p>
+              <p className="mt-0.5 text-xs font-semibold leading-5 text-slate-700">
+                17 Đường Số 1, Vĩnh An
+              </p>
+              <p className="text-[11px] text-slate-500">Vĩnh Cửu, Đồng Nai</p>
+            </div>
+          </Link>
+          <a
+            href="tel:0902809929"
+            className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 transition-colors hover:bg-white"
+          >
+            <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400">Hotline</p>
+              <p className="mt-0.5 text-xs font-semibold text-slate-700">090 280 99 29</p>
+              <p className="text-[11px] text-slate-500">Gọi để được hỗ trợ</p>
+            </div>
+          </a>
+        </div>
+      </section>
 
       {/* Upcoming Reservations */}
       {upcomingReservations.length > 0 && (

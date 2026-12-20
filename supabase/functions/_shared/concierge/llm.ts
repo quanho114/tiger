@@ -731,9 +731,12 @@ export class ConciergeLlmOrchestrator {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
 
     try {
+      if (!this.apiKey || !this.model) {
+        throw new Error('Gemini API credentials or model missing')
+      }
       const onTextDelta = _context.onTextDelta as ((delta: string) => void) | undefined
       const method = onTextDelta ? 'streamGenerateContent' : 'generateContent'
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:${method}?key=${this.apiKey}${onTextDelta ? '&alt=sse' : ''}`
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:${method}${onTextDelta ? '?alt=sse' : ''}`
       const bounded = _context.bounded as BoundedContext | undefined
       const functionDeclarations = (bounded?.tools ?? CONCIERGE_TOOL_DEFINITIONS).map((t) => ({
         name: t.name,
@@ -757,7 +760,10 @@ export class ConciergeLlmOrchestrator {
       const res = await fetch(url, {
         redirect: 'error',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
         body: JSON.stringify({
           contents,
           systemInstruction: bounded ? { parts: [{ text: bounded.system }] } : undefined,
@@ -797,7 +803,7 @@ export class ConciergeLlmOrchestrator {
       for (const part of parts) {
         if (part.functionCall) {
           rawToolCalls.push({
-            id: `call_gem_${Math.random().toString(36).slice(2, 9)}`,
+            id: `call_gem_${crypto.randomUUID().slice(0, 8)}`,
             name: part.functionCall.name,
             arguments: part.functionCall.args,
           })

@@ -178,7 +178,7 @@ export const LocationPage: FC = () => {
                 {site.mapsUrl && <a
                   href={site.mapsUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="h-12 font-['Be_Vietnam_Pro',sans-serif] inline-flex items-center justify-center gap-2 px-5 rounded-2xl bg-[#234386] hover:bg-[#1a3468] text-white text-xs sm:text-[13px] font-semibold shadow-sm hover:shadow active:scale-98 transition-all"
                 >
                   <Navigation size={15} />
@@ -247,13 +247,14 @@ export const LocationPage: FC = () => {
                   src={`https://maps.google.com/maps?q=${encodeURIComponent(site.mapPlaceQuery)}&t=&z=17&ie=UTF8&iwloc=&output=embed`}
                   className="w-full h-full border-0"
                   loading="lazy"
+                  sandbox="allow-scripts allow-same-origin allow-popups"
                   referrerPolicy="no-referrer-when-downgrade"
                 /> : <p className="p-6 text-sm">Vị trí chưa được cập nhật.</p>}
                 <div className="absolute top-2.5 right-2.5">
                   {site.mapsUrl && <a
                     href={site.mapsUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/95 backdrop-blur-xs border border-[#d2b68c]/50 text-[#234386] text-[11px] font-semibold shadow-xs hover:text-[#ed7328] hover:border-[#ed7328] transition-all"
                   >
                     <span>Mở Google Maps</span>

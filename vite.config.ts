@@ -6,6 +6,13 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+const DEV_SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') {
@@ -21,6 +28,12 @@ export default defineConfig(({ command, mode }) => {
       react(),
       tailwindcss(),
     ],
+    server: {
+      headers: DEV_SECURITY_HEADERS,
+    },
+    preview: {
+      headers: DEV_SECURITY_HEADERS,
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

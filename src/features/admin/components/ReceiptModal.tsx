@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FC } from 'react'
 import { Printer, X, CheckCircle2 } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
+import { Dialog } from '@/shared/ui/Dialog'
 import type { AdminRestaurantSettings, AdminInvoiceItem, AdminOrderDetail } from '../types'
 
 export interface ReceiptModalProps {
@@ -19,14 +20,15 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
   const paperRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState<AdminRestaurantSettings | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [settingsRevision, setSettingsRevision] = useState(0)
   useEffect(() => {
     if (!isOpen) return
     let active = true
     setSettings(null); setSettingsError(null)
     void adminApi.get<AdminRestaurantSettings>('/settings').then(res => { if (active) setSettings(res.data) })
-      .catch(() => { if (active) setSettingsError('Không thể tải thông tin quán để in. Vui lòng mở lại hóa đơn.') })
+      .catch(() => { if (active) setSettingsError('Không thể tải thông tin quán để in.') })
     return () => { active = false }
-  }, [isOpen])
+  }, [isOpen, settingsRevision])
   if (!isOpen || (!invoice && !orderDetail)) return null
 
   // Normalize data between invoice and orderDetail
@@ -75,8 +77,7 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <Dialog isOpen={isOpen} onClose={onClose} title="Chi tiết hóa đơn" className="!max-w-md flex max-h-[calc(100dvh-2rem)] flex-col">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center space-x-2">
@@ -86,23 +87,24 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+            aria-label="Đóng hóa đơn"
+            className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Receipt Paper View */}
-        <div className="flex-1 overflow-y-auto p-6 bg-slate-100/60">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-100/60">
           <div
             id="printable-receipt"
             ref={paperRef}
-            className="bg-white p-6 rounded-xl border border-slate-200/80 shadow-xs font-sans text-slate-800 text-xs max-w-sm mx-auto"
+            className="bg-white p-3 sm:p-5 rounded-xl border border-slate-200/80 shadow-xs font-sans text-slate-800 text-xs max-w-sm mx-auto"
           >
             {/* Store Header */}
             <div className="text-center pb-4 border-b border-dashed border-slate-300">
               <h2 className="text-base font-bold tracking-tight text-slate-900 uppercase">
-                {settings?.name || 'Đang tải thông tin quán...'}
+                {settings?.name || (settingsError ? 'Thông tin quán chưa tải được' : 'Đang tải thông tin quán...')}
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">{settings?.address}</p>
               <p className="text-[11px] text-slate-500">{settings?.phone ? `Hotline: ${settings.phone}` : ''}</p>
@@ -119,7 +121,7 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Thời gian:</span>
-                <span>{new Date(createdAt).toLocaleString('vi-VN')}</span>
+                <span>{new Date(createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">{isDineIn ? 'Bàn phục vụ:' : 'Khách nhận:'}</span>
@@ -211,13 +213,16 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
           </div>
         </div>
 
-        {settingsError && <p role="alert" className="text-rose-600 p-3">{settingsError}</p>}
+        {settingsError && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+          <p role="alert" className="text-sm text-rose-700">{settingsError}</p>
+          <button type="button" className="elera-btn-secondary min-h-11" onClick={() => setSettingsRevision(value => value + 1)}>Thử lại</button>
+        </div>}
         {/* Modal Actions */}
         <div className="px-6 py-3.5 border-t border-slate-100 flex items-center justify-between bg-white">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition"
+            className="min-h-11 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
           >
             Đóng
           </button>
@@ -225,13 +230,12 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
             type="button"
             disabled={!settings}
             onClick={handlePrint}
-            className="inline-flex items-center space-x-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition shadow-xs"
+            className="elera-btn-primary min-h-11"
           >
             <Printer className="w-4 h-4" />
             <span>In hóa đơn</span>
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }

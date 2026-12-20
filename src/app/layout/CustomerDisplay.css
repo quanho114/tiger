@@ -1,0 +1,71 @@
+.desktop-notice {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 24px;
+  text-align: center;
+  background: #fbf9f6;
+  color: #741c25;
+  font-family: 'Tiger Home Body', sans-serif;
+}
+
+.desktop-notice-art {
+  position: relative;
+  isolation: isolate;
+  width: clamp(112px, 24vh, 200px);
+  margin-bottom: 24px;
+  border-radius: 50%;
+  background: #faecd4;
+  outline: 1px solid #e4bf8b;
+  outline-offset: 6px;
+}
+
+.desktop-notice-art img {
+  width: 100%;
+  height: auto;
+  transform: translateY(-3%);
+  filter: drop-shadow(0 6px 4px #82331320);
+}
+
+.desktop-notice-art::before,
+.desktop-notice-art::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 16%;
+  right: 76%;
+  width: 85%;
+  aspect-ratio: 180 / 84;
+  background: url('/images/hero/tet-cloud.svg') center / contain no-repeat;
+  opacity: .4;
+}
+
+.desktop-notice-art::after {
+  top: 52%;
+  left: 80%;
+  transform: scaleX(-1);
+}
+
+.desktop-notice-brand {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: #975116;
+}
+
+.desktop-notice h1 {
+  margin-block: 12px 18px;
+  font: 700 clamp(36px, 4vw, 56px)/1.16 'Tiger Home Brand', Georgia, serif;
+  letter-spacing: -.035em;
+}
+
+.desktop-notice-copy {
+  max-width: 490px;
+  font-size: 17px;
+  line-height: 1.7;
+  color: #644738;
+  text-wrap: balance;
+}

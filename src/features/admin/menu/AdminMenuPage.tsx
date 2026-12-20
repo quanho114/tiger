@@ -1,4 +1,5 @@
-import { useState, useMemo, type FC } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, type FC, type ChangeEvent, type FormEvent } from 'react'
+import { useSearchParams, Link } from 'react-router-dom'
 import {
   Search,
   Plus,
@@ -10,762 +11,1267 @@ import {
   X,
   Star,
   Flame,
-  MoreHorizontal,
+  FolderKanban,
+  Upload,
+  EyeOff,
+  Eye,
+  RefreshCw,
+  Sparkles,
+  Trash2,
 } from 'lucide-react'
+import { adminApi } from '@/shared/lib/api/client'
+import { ApiError } from '@/shared/lib/api/types'
+import { sanitizeSafeImageUrl } from '@/shared/lib/security'
+import { Dialog } from '@/shared/ui/Dialog'
+import { useAdmin } from '../layout/AdminContext'
+import { AdminLoading } from '../components/AdminLoading'
 import type { AdminMenuItem, AdminCategory } from '../types'
+import {
+  formatAdminMenuPrice,
+  isAdminMenuItemVisible,
+  filterAdminMenuItems,
+  validateAdminMenuItemDraft,
+  sniffValidImageMagicBytes,
+  type AvailabilityFilter,
+  type PricingModeFilter,
+  type MenuItemFormValues,
+} from './menuHelpers'
 
-const SAMPLE_CATEGORIES: AdminCategory[] = [
-  { id: 'cat-all', name: 'Tất cả món', slug: 'all', sort_order: 0, active: true, version: 1 },
-  { id: 'cat-1', name: 'Món nhậu & Đặc sản', slug: 'dac-san', sort_order: 1, active: true, version: 1 },
-  { id: 'cat-2', name: 'Món Bò & Heo', slug: 'bo-heo', sort_order: 2, active: true, version: 1 },
-  { id: 'cat-3', name: 'Món Gà & Vịt', slug: 'ga-vit', sort_order: 3, active: true, version: 1 },
-  { id: 'cat-4', name: 'Hải sản tươi sống', slug: 'hai-san', sort_order: 4, active: true, version: 1 },
-  { id: 'cat-5', name: 'Lẩu gia đình', slug: 'lau', sort_order: 5, active: true, version: 1 },
-  { id: 'cat-6', name: 'Bia & Nước giải khát', slug: 'do-uong', sort_order: 6, active: true, version: 1 },
-]
+const EMPTY_FORM: MenuItemFormValues = {
+  name: '',
+  category_id: '',
+  description: '',
+  pricing_mode: 'fixed',
+  price_vnd: 85000,
+  price_min: 120000,
+  price_max: 240000,
+  image_path: '',
+  serving_size: '',
+  pairing_note: '',
+  delivery_eta: '20-30 phút',
+  spice_level: 0,
+  tags: '',
+  published: true,
+  available: true,
+  allow_dine_in: true,
+  allow_delivery: true,
+  is_signature: false,
+  is_bestseller: false,
+  is_new: false,
+}
 
-const SAMPLE_MENU_ITEMS: AdminMenuItem[] = [
-  {
-    id: 'item-1',
-    category_id: 'cat-2',
-    category_name: 'Món Bò & Heo',
-    name: 'Bò lúc lắc khoai tây',
-    slug: 'bo-luc-lac-khoai-tay',
-    description: 'Thịt thăn bò tươi xào cùng ớt chuông, hành tây và sốt tiêu đen gia truyền',
-    price_vnd: 110000,
-    published: true,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: true,
-    is_signature: true,
-    is_bestseller: true,
-    version: 1,
-  },
-  {
-    id: 'item-2',
-    category_id: 'cat-3',
-    category_name: 'Món Gà & Vịt',
-    name: 'Gà nướng muối ớt (Nửa con)',
-    slug: 'ga-nuong-muoi-ot-nua-con',
-    description: 'Gà ta da giòn tẩm ướp muối ớt cay nồng nướng than hoa thơm lừng',
-    price_vnd: 120000,
-    published: true,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: true,
-    is_bestseller: true,
-    version: 1,
-  },
-  {
-    id: 'item-3',
-    category_id: 'cat-5',
-    category_name: 'Lẩu gia đình',
-    name: 'Lẩu Thái hải sản chua cay',
-    slug: 'lau-thai-hai-san-chua-cay',
-    description: 'Nước dùng chua cay đậm đà, tôm sú, mực tươi, nghêu, nấm và rau ăn kèm',
-    price_vnd: 260000,
-    published: true,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: false,
-    is_signature: true,
-    version: 1,
-  },
-  {
-    id: 'item-4',
-    category_id: 'cat-4',
-    category_name: 'Hải sản tươi sống',
-    name: 'Mực chiên giòn sốt me',
-    slug: 'muc-chien-gion-sot-me',
-    description: 'Mực ống tươi cắt khoanh chiên vàng giòn quyện sốt me chua ngọt cay dịu',
-    price_vnd: 95000,
-    published: true,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: true,
-    version: 1,
-  },
-  {
-    id: 'item-5',
-    category_id: 'cat-1',
-    category_name: 'Món nhậu & Đặc sản',
-    name: 'Dồi sụn nướng than hoa',
-    slug: 'doi-sun-nuong-than-hoa',
-    description: 'Dồi sụn non giòn sần sật, thơm mùi húng quế và tiêu sọ',
-    price_vnd: 85000,
-    published: true,
-    available: false, // Out of stock operational test
-    allow_dine_in: true,
-    allow_delivery: true,
-    version: 1,
-  },
-  {
-    id: 'item-6',
-    category_id: 'cat-6',
-    category_name: 'Bia & Nước giải khát',
-    name: 'Bia Tiger Bạc Crystal (Lon 330ml)',
-    slug: 'bia-tiger-bac-crystal-lon',
-    description: 'Bia ướp lạnh sảng khoái',
-    price_vnd: 20000,
-    published: true,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: true,
-    is_bestseller: true,
-    version: 1,
-  },
-]
+async function fetchAllAdminMenuItems(): Promise<AdminMenuItem[]> {
+  const collected: AdminMenuItem[] = []
+  let total = Infinity
+  while (collected.length < total) {
+    const res = await adminApi.get<{ items: AdminMenuItem[]; total: number }>(
+      `/menu-items?limit=200&offset=${collected.length}`
+    )
+    collected.push(...res.data.items)
+    total = res.data.total
+    if (res.data.items.length === 0) break
+  }
+  return collected
+}
 
 export const AdminMenuPage: FC = () => {
-  const [menuItems, setMenuItems] = useState<AdminMenuItem[]>(SAMPLE_MENU_ITEMS)
-  const [selectedCategory, setSelectedCategory] = useState<string>('cat-all')
-  const [searchQuery, setSearchQuery] = useState<string>('')
-  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'out_of_stock'>('all')
+  const { refreshKey, triggerRefresh } = useAdmin()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  // Toast notification
-  const [notification, setNotification] = useState<string | null>(null)
-  const showToast = (msg: string) => {
-    setNotification(msg)
+  const [categories, setCategories] = useState<AdminCategory[]>([])
+  const [menuItems, setMenuItems] = useState<AdminMenuItem[]>([])
+  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    () => searchParams.get('category') || 'all'
+  )
+  const [searchQuery, setSearchQuery] = useState<string>(() => searchParams.get('q') || '')
+  const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('all')
+  const [pricingFilter, setPricingFilter] = useState<PricingModeFilter>('all')
+
+  const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null)
+  const showToast = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ text, tone })
     setTimeout(() => {
-      setNotification((prev) => (prev === msg ? null : prev))
-    }, 3200)
-  }
+      setToast((prev) => (prev?.text === text ? null : prev))
+    }, 3800)
+  }, [])
 
-  // Edit / Add Modal state
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+
+  const [isDishModalOpen, setIsDishModalOpen] = useState<boolean>(
+    () => searchParams.get('action') === 'create'
+  )
   const [editingItem, setEditingItem] = useState<AdminMenuItem | null>(null)
-  const [modalForm, setModalForm] = useState({
-    name: '',
-    category_id: 'cat-2',
-    description: '',
-    price_vnd: 100000,
-    available: true,
-    allow_dine_in: true,
-    allow_delivery: true,
-    is_signature: false,
-    is_bestseller: false,
-  })
+  const [form, setForm] = useState<MenuItemFormValues>(EMPTY_FORM)
+  const [modalError, setModalError] = useState<string | null>(null)
+  const [isSavingDish, setIsSavingDish] = useState<boolean>(false)
+  const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false)
+  const imageInput = useRef<HTMLInputElement>(null)
 
-  // Fast toggle availability (Còn món / Hết món)
-  const handleToggleAvailable = (itemId: string) => {
-    setMenuItems((prev) =>
-      prev.map((item) => {
-        if (item.id === itemId) {
-          const nextState = !item.available
-          showToast(`Đã chuyển "${item.name}" sang trạng thái: ${nextState ? 'Còn món' : 'Hết món'}`)
-          return { ...item, available: nextState }
-        }
-        return item
-      })
-    )
+  const [isCatModalOpen, setIsCatModalOpen] = useState<boolean>(false)
+  const [catForm, setCatForm] = useState({ name: '', sort_order: 0, active: true })
+  const [editingCat, setEditingCat] = useState<AdminCategory | null>(null)
+  const [isSavingCat, setIsSavingCat] = useState<boolean>(false)
+  const [catError, setCatError] = useState<string | null>(null)
+  const [confirmArchiveDish, setConfirmArchiveDish] = useState(false)
+  const [confirmCategory, setConfirmCategory] = useState<AdminCategory | null>(null)
+
+  const loadData = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      setLoadError(null)
+      const [catsRes, allItems] = await Promise.all([
+        adminApi.get<{ items: AdminCategory[] }>('/categories'),
+        fetchAllAdminMenuItems(),
+      ])
+      const loadedCats = catsRes.data.items || []
+      setCategories(loadedCats)
+      setMenuItems(allItems)
+      setForm((prev) =>
+        prev.category_id || loadedCats.length === 0
+          ? prev
+          : { ...prev, category_id: loadedCats.find((c) => c.active)?.id || loadedCats[0].id }
+      )
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu thực đơn từ máy chủ')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData, refreshKey])
+
+  const clearActionParam = useCallback(() => {
+    if (searchParams.has('action')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('action')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  const handleOpenCreate = () => {
+    const defaultCat = categories.find((c) => c.active)?.id || categories[0]?.id || ''
+    setEditingItem(null)
+    setModalError(null)
+    setConfirmArchiveDish(false)
+    setForm({ ...EMPTY_FORM, category_id: defaultCat })
+    setIsDishModalOpen(true)
   }
 
-  // Open edit modal
+  const handleCloseDishModal = () => {
+    if (isSavingDish || isUploadingImage) return
+    setIsDishModalOpen(false)
+    setEditingItem(null)
+    setModalError(null)
+    setConfirmArchiveDish(false)
+    clearActionParam()
+  }
+
   const handleOpenEdit = (item: AdminMenuItem) => {
     setEditingItem(item)
-    setModalForm({
+    setModalError(null)
+    setConfirmArchiveDish(false)
+    setForm({
       name: item.name,
       category_id: item.category_id,
-      description: item.description,
-      price_vnd: item.price_vnd,
+      description: item.description || '',
+      pricing_mode: item.pricing_mode || 'fixed',
+      price_vnd: Number(item.price_vnd) || 0,
+      price_min: item.price_min != null ? Number(item.price_min) : Number(item.price_vnd) || 100000,
+      price_max: item.price_max != null ? Number(item.price_max) : Math.max(Number(item.price_vnd) || 150000, 150000),
+      image_path: item.image_path || '',
+      serving_size: item.serving_size || '',
+      pairing_note: item.pairing_note || '',
+      delivery_eta: item.delivery_eta || '',
+      spice_level: Number(item.spice_level) || 0,
+      tags: (item.tags || []).join(', '),
+      published: item.published,
       available: item.available,
       allow_dine_in: item.allow_dine_in,
       allow_delivery: item.allow_delivery,
-      is_signature: item.is_signature || false,
-      is_bestseller: item.is_bestseller || false,
+      is_signature: Boolean(item.is_signature),
+      is_bestseller: Boolean(item.is_bestseller),
+      is_new: Boolean(item.is_new),
     })
-    setIsModalOpen(true)
+    setIsDishModalOpen(true)
   }
 
-  // Open create modal
-  const handleOpenCreate = () => {
-    setEditingItem(null)
-    setModalForm({
-      name: '',
-      category_id: 'cat-2',
-      description: '',
-      price_vnd: 80000,
-      available: true,
-      allow_dine_in: true,
-      allow_delivery: true,
-      is_signature: false,
-      is_bestseller: false,
-    })
-    setIsModalOpen(true)
-  }
-
-  const handleSaveItem = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!modalForm.name.trim()) return
-
-    const categoryObj = SAMPLE_CATEGORIES.find((c) => c.id === modalForm.category_id)
-
-    if (editingItem) {
+  const handleQuickToggleField = async (
+    item: AdminMenuItem,
+    field: 'available' | 'published'
+  ) => {
+    if (togglingId) return
+    setTogglingId(item.id)
+    const nextVal = !item[field]
+    try {
+      const res = await adminApi.patch<AdminMenuItem>(`/menu-items/${item.id}`, {
+        [field]: nextVal,
+        expected_version: item.version,
+      })
       setMenuItems((prev) =>
-        prev.map((item) =>
-          item.id === editingItem.id
+        prev.map((row) =>
+          row.id === item.id
             ? {
-                ...item,
-                ...modalForm,
-                category_name: categoryObj?.name || item.category_name,
+                ...row,
+                ...res.data,
+                category_name: row.category_name,
+                category_active: row.category_active,
               }
-            : item
+            : row
         )
       )
-      showToast(`Đã cập nhật món "${modalForm.name}"`)
-    } else {
-      const newItem: AdminMenuItem = {
-        id: `item-${Date.now()}`,
-        ...modalForm,
-        slug: modalForm.name.toLowerCase().replace(/\s+/g, '-'),
-        category_name: categoryObj?.name || 'Món chính',
-        published: true,
-        version: 1,
-      }
-      setMenuItems((prev) => [newItem, ...prev])
-      showToast(`Đã thêm món mới "${modalForm.name}" vào thực đơn`)
-    }
-
-    setIsModalOpen(false)
-  }
-
-  // Filtered menu items
-  const filteredItems = useMemo(() => {
-    return menuItems.filter((item) => {
-      // Category filter
-      if (selectedCategory !== 'cat-all' && item.category_id !== selectedCategory) {
-        return false
-      }
-      // Availability filter
-      if (availabilityFilter === 'available' && !item.available) return false
-      if (availabilityFilter === 'out_of_stock' && item.available) return false
-      // Search query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase()
-        return (
-          item.name.toLowerCase().includes(query) ||
-          item.description.toLowerCase().includes(query)
+      if (field === 'available') {
+        showToast(
+          `Đã chuyển "${item.name}" sang trạng thái: ${nextVal ? 'Còn món' : 'Hết món'}`
+        )
+      } else {
+        showToast(
+          `Đã ${nextVal ? 'hiển thị lại' : 'ẩn'} món "${item.name}" trên thực đơn khách`
         )
       }
-      return true
-    })
-  }, [menuItems, selectedCategory, availabilityFilter, searchQuery])
+      triggerRefresh()
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
+        showToast('Dữ liệu món vừa thay đổi ở phiên khác, đang tải lại...', 'error')
+        await loadData()
+      } else {
+        showToast(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái món', 'error')
+      }
+    } finally {
+      setTogglingId(null)
+    }
+  }
 
-  const outOfStockCount = menuItems.filter((i) => !i.available).length
-  const availableCount = menuItems.filter((i) => i.available).length
+  const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || isUploadingImage || isSavingDish) return
+    setModalError(null)
 
-  // Elera tactile multi-layer shadow
-  const eleraCardShadow = '0 1px 1px rgba(0,0,0,.06), 0 3px 3px rgba(0,0,0,.06), 0 6px 6px rgba(0,0,0,.06), 0 12px 12px rgba(0,0,0,.04), 0 24px 24px rgba(0,0,0,.04)'
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError('Kích thước ảnh vượt quá 5MB. Vui lòng chọn ảnh nhẹ hơn.')
+      return
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setModalError('Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.')
+      return
+    }
+    setIsUploadingImage(true)
+    try {
+      const headerBytes = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+      if (!sniffValidImageMagicBytes(headerBytes)) {
+        setModalError('Tệp tải lên không đúng định dạng ảnh chuẩn (magic bytes không khớp).')
+        setIsUploadingImage(false)
+        return
+      }
+    } catch {
+      setModalError('Không thể đọc tệp ảnh.')
+      setIsUploadingImage(false)
+      return
+    }
+
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await adminApi.post<{ url: string; path: string }>('/media/upload', fd)
+      setForm((prev) => ({ ...prev, image_path: res.data.url }))
+      showToast('Đã tải ảnh món lên kho lưu trữ thành công!')
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Tải ảnh thất bại')
+    } finally {
+      setIsUploadingImage(false)
+    }
+  }
+
+  const handleSaveDish = async (e: FormEvent) => {
+    e.preventDefault()
+    if (isSavingDish || isUploadingImage || confirmArchiveDish) return
+    setModalError(null)
+
+    const validationMessage = validateAdminMenuItemDraft(form)
+    if (validationMessage) {
+      setModalError(validationMessage)
+      return
+    }
+
+    const tagsArray = form.tags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+
+    const payload = {
+      category_id: form.category_id,
+      name: form.name.trim(),
+      description: form.description.trim(),
+      ...(form.pricing_mode === 'unknown' ? {} : { pricing_mode: form.pricing_mode }),
+      price_vnd:
+        form.pricing_mode === 'range'
+          ? Number(form.price_min)
+          : form.pricing_mode === 'market'
+            ? 0
+            : Number(form.price_vnd),
+      price_min: form.pricing_mode === 'range' ? Number(form.price_min) : null,
+      price_max: form.pricing_mode === 'range' ? Number(form.price_max) : null,
+      image_path: form.image_path.trim() || null,
+      serving_size: form.serving_size.trim() || null,
+      pairing_note: form.pairing_note.trim() || null,
+      delivery_eta: form.delivery_eta.trim() || null,
+      spice_level: Number(form.spice_level) || 0,
+      tags: tagsArray,
+      published: form.published,
+      available: form.available,
+      allow_dine_in: form.allow_dine_in,
+      allow_delivery: form.allow_delivery,
+      is_signature: form.is_signature,
+      is_bestseller: form.is_bestseller,
+      is_new: form.is_new,
+    }
+
+    setIsSavingDish(true)
+    try {
+      if (editingItem) {
+        await adminApi.patch(`/menu-items/${editingItem.id}`, {
+          ...payload,
+          expected_version: editingItem.version,
+        })
+        showToast(`Đã cập nhật món "${payload.name}"`)
+      } else {
+        await adminApi.post('/menu-items', payload)
+        showToast(`Đã thêm món mới "${payload.name}" vào thực đơn`)
+      }
+      setIsDishModalOpen(false)
+      setEditingItem(null)
+      clearActionParam()
+      await loadData()
+      triggerRefresh()
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
+        setModalError('Món ăn vừa được cập nhật ở cửa sổ khác. Hãy sao chép nội dung đang sửa, đóng và mở lại món để xem bản mới nhất.')
+        await loadData()
+      } else {
+        setModalError(err instanceof Error ? err.message : 'Lỗi lưu thông tin món ăn')
+      }
+    } finally {
+      setIsSavingDish(false)
+    }
+  }
+
+  const handleArchiveDish = async (item: AdminMenuItem) => {
+    if (isSavingDish || isUploadingImage) return
+    setIsSavingDish(true)
+    setModalError(null)
+    try {
+      await adminApi.delete(`/menu-items/${item.id}`)
+      showToast(`Đã lưu trữ & ẩn món "${item.name}" khỏi thực đơn khách`)
+      setIsDishModalOpen(false)
+      setEditingItem(null)
+      clearActionParam()
+      await loadData()
+      triggerRefresh()
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Không thể lưu trữ món ăn')
+    } finally {
+      setIsSavingDish(false)
+    }
+  }
+
+  const handleSaveCategory = async (e: FormEvent) => {
+    e.preventDefault()
+    if (isSavingCat || !catForm.name.trim()) return
+    setIsSavingCat(true)
+    setCatError(null)
+    try {
+      if (editingCat) {
+        await adminApi.patch(`/categories/${editingCat.id}`, {
+          name: catForm.name.trim(),
+          sort_order: Number(catForm.sort_order) || 0,
+          active: catForm.active,
+          expected_version: editingCat.version,
+        })
+        showToast(`Đã cập nhật danh mục "${catForm.name.trim()}"`)
+      } else {
+        await adminApi.post('/categories', {
+          name: catForm.name.trim(),
+          sort_order: Number(catForm.sort_order) || 0,
+          active: catForm.active,
+        })
+        showToast(`Đã tạo danh mục "${catForm.name.trim()}"`)
+      }
+      setEditingCat(null)
+      setCatForm({ name: '', sort_order: categories.length + 1, active: true })
+      await loadData()
+      triggerRefresh()
+    } catch (err: unknown) {
+      setCatError(err instanceof Error ? err.message : 'Không thể lưu danh mục')
+    } finally {
+      setIsSavingCat(false)
+    }
+  }
+
+  const handleDeleteOrArchiveCategory = async (cat: AdminCategory) => {
+    if (isSavingCat) return
+    setIsSavingCat(true)
+    setCatError(null)
+    try {
+      const res = await adminApi.delete<{ message?: string }>(`/categories/${cat.id}`)
+      setConfirmCategory(null)
+      showToast(res.data.message || `Đã xử lý danh mục "${cat.name}"`)
+      if (selectedCategory === cat.id) setSelectedCategory('all')
+      if (editingCat?.id === cat.id) {
+        setEditingCat(null)
+        setCatForm({ name: '', sort_order: 0, active: true })
+      }
+      await loadData()
+      triggerRefresh()
+    } catch (err: unknown) {
+      setCatError(err instanceof Error ? err.message : 'Không thể xóa/lưu trữ danh mục')
+    } finally {
+      setIsSavingCat(false)
+    }
+  }
+
+  const filteredItems = useMemo(
+    () =>
+      filterAdminMenuItems(menuItems, {
+        categoryId: selectedCategory,
+        availability: availabilityFilter,
+        pricingMode: pricingFilter,
+        searchQuery,
+      }),
+    [menuItems, selectedCategory, availabilityFilter, pricingFilter, searchQuery]
+  )
+
+  const stats = useMemo(() => {
+    const total = menuItems.length
+    const published = menuItems.filter(isAdminMenuItemVisible).length
+    const serving = menuItems.filter((i) => isAdminMenuItemVisible(i) && i.available).length
+    const outOfStock = menuItems.filter((i) => !i.available).length
+    const hidden = total - published
+    return { total, published, serving, outOfStock, hidden }
+  }, [menuItems])
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const item of menuItems) {
+      map.set(item.category_id, (map.get(item.category_id) || 0) + 1)
+    }
+    return map
+  }, [menuItems])
+
+  if (isLoading && menuItems.length === 0) {
+    return <AdminLoading variant="block" label="Đang tải thực đơn nhà hàng..." />
+  }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12 font-sans tracking-[-0.01em]">
-      {/* Toast Notification */}
-      {notification && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#2b2e2c] text-white text-xs px-4 py-3 rounded-2xl shadow-2xl flex items-center space-x-2.5 border border-stone-700 animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-[#7cd56e] shrink-0" />
-          <span>{notification}</span>
+    <div className="space-y-4 max-w-7xl mx-auto pb-12 font-sans tracking-[-0.01em]">
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-6 right-6 z-50 text-xs px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 border ${
+            toast.tone === 'error'
+              ? 'bg-rose-950 text-rose-50 border-rose-700'
+              : 'bg-[#2b2e2c] text-white border-[#3e423f]'
+          }`}
+        >
+          {toast.tone === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#7cd56e] shrink-0" />
+          )}
+          <span className="font-medium">{toast.text}</span>
         </div>
       )}
 
-      {/* Header bar phong cách Elera */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2.5">
-            <h1 className="text-[20px] font-medium tracking-[-0.25px] text-[#171a17]">
-              Quản lý Thực đơn & Bếp
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-[#171a17]">
+              Thực đơn &amp; Bếp
             </h1>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#e4f7c6] text-[#3e6300]">
-              {menuItems.length} món hoạt động
-            </span>
           </div>
-          <p className="text-[12px] text-[#787979] mt-0.5">
-            Bật/tắt trạng thái Còn món - Hết món nhanh trong ca và điều chỉnh giá bán
+          <p className="text-xs text-[#787979] mt-1">
+            Chỉnh món, giá bán và tình trạng phục vụ.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="inline-flex items-center space-x-1.5 px-4 py-2 bg-[#2b2e2c] hover:bg-black text-white rounded-[12px] text-xs font-medium transition active:scale-95 shadow-xs self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4 text-[#7cd56e]" />
-          <span>Thêm món mới</span>
-        </button>
-      </div>
-
-      {/* 4 KPI Overview Strip giống Elera */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div
-          style={{ boxShadow: eleraCardShadow }}
-          className="bg-white rounded-[20px] p-4 border border-[#e2e3e3]/50"
-        >
-          <span className="text-[12px] font-medium text-[#787979]">Tổng số món</span>
-          <p className="text-[22px] font-semibold font-mono tracking-tight text-[#171a17] mt-1.5">
-            {menuItems.length}
-            <span className="text-[13px] font-normal text-[#787979] ml-1">món</span>
-          </p>
-          <p className="text-[11px] text-[#787979] mt-1">Đầy đủ 6 danh mục chính</p>
-        </div>
-
-        <div
-          style={{ boxShadow: eleraCardShadow }}
-          className="bg-white rounded-[20px] p-4 border border-[#e2e3e3]/50"
-        >
-          <span className="text-[12px] font-medium text-[#787979]">Đang phục vụ</span>
-          <p className="text-[22px] font-semibold font-mono tracking-tight text-[#2e5b15] mt-1.5">
-            {availableCount}
-            <span className="text-[13px] font-normal text-[#787979] ml-1">món</span>
-          </p>
-          <p className="text-[11px] text-[#2e5b15] mt-1">Sẵn sàng gọi tại bàn & giao đi</p>
-        </div>
-
-        <div
-          style={{ boxShadow: eleraCardShadow }}
-          className="bg-white rounded-[20px] p-4 border border-[#e2e3e3]/50"
-        >
-          <span className="text-[12px] font-medium text-[#787979]">Tạm hết món</span>
-          <p className="text-[22px] font-semibold font-mono tracking-tight text-[#c93424] mt-1.5">
-            {outOfStockCount}
-            <span className="text-[13px] font-normal text-[#787979] ml-1">món</span>
-          </p>
-          <p className="text-[11px] text-[#c93424] mt-1">Đã ẩn trên máy gọi món QR</p>
-        </div>
-
-        <div
-          style={{ boxShadow: eleraCardShadow }}
-          className="bg-white rounded-[20px] p-4 border border-[#e2e3e3]/50"
-        >
-          <span className="text-[12px] font-medium text-[#787979]">Danh mục</span>
-          <p className="text-[22px] font-semibold font-mono tracking-tight text-[#171a17] mt-1.5">
-            {SAMPLE_CATEGORIES.length - 1}
-            <span className="text-[13px] font-normal text-[#787979] ml-1">nhóm</span>
-          </p>
-          <p className="text-[11px] text-[#787979] mt-1">Phân luồng ra món theo trạm bếp</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="elera-btn-primary min-h-11 gap-1.5 px-3 text-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm món mới</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingCat(null)
+              setCatError(null)
+              setConfirmCategory(null)
+              setCatForm({ name: '', sort_order: categories.length + 1, active: true })
+              setIsCatModalOpen(true)
+            }}
+            className="elera-btn-secondary min-h-11 gap-1.5 px-3.5 text-xs"
+          >
+            <FolderKanban className="w-3.5 h-3.5" />
+            <span>Danh mục ({categories.length})</span>
+          </button>
+          <Link
+            to="/admin/menu-intelligence"
+            className="elera-btn-secondary min-h-11 gap-1.5 px-3 text-xs"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#3e6300]" />
+            <span>Hồ sơ món</span>
+          </Link>
         </div>
       </div>
 
-      {/* Operational Notice if items are Out of Stock */}
-      {outOfStockCount > 0 && (
-        <div className="p-3.5 bg-[#fef9ee] border border-[#f5e6c4] rounded-[16px] flex items-center justify-between text-xs text-[#8c5e00] shadow-2xs">
-          <div className="flex items-center space-x-2.5">
-            <AlertCircle className="w-4 h-4 text-[#d97706] shrink-0" />
-            <span>
-              Hiện có <strong>{outOfStockCount} món</strong> đang tạm báo <strong>Hết món</strong> trên hệ thống đặt món online và QR tại bàn.
-            </span>
+      {loadError && (
+        <div
+          role="alert"
+          className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
           </div>
           <button
             type="button"
-            onClick={() => setAvailabilityFilter('out_of_stock')}
-            className="text-[11px] font-medium text-[#b45309] hover:underline ml-4 whitespace-nowrap"
+            onClick={() => void loadData()}
+            className="elera-btn-secondary h-8 px-3 text-xs gap-1"
           >
-            Xem danh sách hết món
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Thử lại</span>
           </button>
         </div>
       )}
 
-      {/* Controls Bar: Search & Category Pills */}
-      <div
-        style={{ boxShadow: eleraCardShadow }}
-        className="bg-white rounded-[20px] p-4.5 border border-[#e2e3e3]/50 space-y-4"
-      >
-        {/* Search and Availability Filter */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-[#8a8f89] absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <dl className="grid grid-cols-3 divide-x divide-[#e2e3e3] rounded-2xl border border-[#e2e3e3] bg-white py-3">
+        {[
+          { label: 'Tổng số món', value: stats.total },
+          { label: 'Hiển thị', value: stats.published },
+          { label: 'Đang bán', value: stats.serving },
+        ].map(({ label, value }) => (
+          <div key={label} className="min-w-0 px-3">
+            <dt className="text-xs font-medium text-[#5c5e63]">{label}</dt>
+            <dd className="mt-0.5 text-xl font-bold tabular-nums text-[#171a17]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="bg-white border border-[#e2e3e3] rounded-2xl p-4 shadow-2xs space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-[#787979] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Tìm tên món ăn, đồ uống..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-3.5 py-2 text-xs bg-[#f6f5f3] hover:bg-[#f1f1ee] focus:bg-white border border-[#e2e3e3] rounded-[12px] text-[#171a17] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 transition"
+              aria-label="Tìm món"
+              placeholder="Tìm món hoặc danh mục…"
+              className="elera-input min-h-11 w-full !pl-9 !pr-12"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Xóa tìm kiếm món"
+                onClick={() => setSearchQuery('')}
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-[#5c5e63]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center space-x-2 self-start sm:self-auto text-xs">
-            <span className="text-[#8a8f89] text-[11px] mr-0.5">Trạng thái:</span>
-            <button
-              type="button"
-              aria-label="Lọc tất cả món"
-              onClick={() => setAvailabilityFilter('all')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition flex items-center space-x-1.5 ${
-                availabilityFilter === 'all'
-                  ? 'bg-[#2b2e2c] text-white shadow-xs'
-                  : 'bg-white hover:bg-[#faf9f7] text-[#5c5e63] border border-[#e2e3e3]'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1.5">
+              {(
+                [
+                  ['all', 'Tất cả'],
+                  ['available', 'Đang bán'],
+                  ['out_of_stock', `Hết món (${stats.outOfStock})`],
+                  ['unpublished', `Đang ẩn (${stats.hidden})`],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setAvailabilityFilter(val)}
+                  aria-pressed={availabilityFilter === val}
+                  className={`elera-pill-scope min-h-11 ${availabilityFilter === val ? 'selected' : ''}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              aria-label="Lọc theo kiểu giá"
+              value={pricingFilter}
+              onChange={(e) => setPricingFilter(e.target.value as PricingModeFilter)}
+              className="elera-select min-h-11 max-w-full text-xs"
             >
-              <span>Tất cả</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-semibold ${
-                  availabilityFilter === 'all' ? 'bg-white/20 text-white' : 'bg-[#e4f7c6] text-[#2e5b15]'
-                }`}
-              >
-                {menuItems.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Lọc còn món"
-              onClick={() => setAvailabilityFilter('available')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition flex items-center space-x-1.5 ${
-                availabilityFilter === 'available'
-                  ? 'bg-[#2b2e2c] text-white shadow-xs'
-                  : 'bg-white hover:bg-[#faf9f7] text-[#5c5e63] border border-[#e2e3e3]'
-              }`}
-            >
-              <span>Còn món</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-semibold ${
-                  availabilityFilter === 'available' ? 'bg-white/20 text-white' : 'bg-[#e4f7c6] text-[#2e5b15]'
-                }`}
-              >
-                {availableCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Lọc hết món"
-              onClick={() => setAvailabilityFilter('out_of_stock')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition flex items-center space-x-1.5 ${
-                availabilityFilter === 'out_of_stock'
-                  ? 'bg-[#2b2e2c] text-white shadow-xs'
-                  : 'bg-white hover:bg-[#faf9f7] text-[#5c5e63] border border-[#e2e3e3]'
-              }`}
-            >
-              <span>Hết món</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-semibold ${
-                  availabilityFilter === 'out_of_stock' ? 'bg-white/20 text-white' : 'bg-[#fceae6] text-[#c93424]'
-                }`}
-              >
-                {outOfStockCount}
-              </span>
-            </button>
+              <option value="all">Mọi kiểu giá</option>
+              <option value="fixed">Giá cố định</option>
+              <option value="range">Theo khung giá</option>
+              <option value="market">Thời giá / Chưa niêm yết</option>
+            </select>
           </div>
         </div>
 
-        {/* Categories Horizontal Scroll */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 border-t border-[#f0f0ee] pt-3.5">
-          {SAMPLE_CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory === cat.id
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Lọc danh mục">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('all')}
+            aria-pressed={selectedCategory === 'all'}
+            className={`min-h-11 shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              selectedCategory === 'all'
+                ? 'bg-[#2b2e2c] text-white'
+                : 'bg-[#f6f5f3] text-[#5c5e63] hover:bg-[#edece9]'
+            }`}
+          >
+            Tất cả danh mục ({menuItems.length})
+          </button>
+          {categories.map((cat) => {
+            const count = categoryCounts.get(cat.id) || 0
+            const active = selectedCategory === cat.id
             return (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition font-medium ${
-                  isSelected
-                    ? 'bg-[#2b2e2c] text-white shadow-xs font-semibold'
-                    : 'bg-white hover:bg-[#faf9f7] text-[#5c5e63] border border-[#e2e3e3]'
+                aria-pressed={active}
+                className={`min-h-11 shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#2b2e2c] text-white'
+                    : 'bg-[#f6f5f3] text-[#5c5e63] hover:bg-[#edece9]'
                 }`}
               >
-                {cat.name}
+                <span>{cat.name}</span>
+                {!cat.active && <span className="text-[10px] opacity-75">(Ẩn)</span>}
+                <span className={`text-[10px] font-mono ${active ? 'text-white/80' : 'text-[#8a8f89]'}`}>
+                  {count}
+                </span>
               </button>
             )
           })}
         </div>
       </div>
 
-      {/* Menu Items Table Card */}
-      <div
-        style={{ boxShadow: eleraCardShadow }}
-        className="bg-white rounded-[20px] border border-[#e2e3e3]/50 overflow-hidden"
-      >
-        {/* Table Header Row */}
-        <div className="px-5 py-4 border-b border-[#f0f0ee] flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-[10px] bg-[#424242] text-white flex items-center justify-center shadow-xs">
-              <Utensils className="w-4 h-4 text-[#7cd56e]" />
+      <div className="bg-white border border-[#e2e3e3] rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-4 py-2.5 bg-[#faf9f7] border-b border-[#e2e3e3] flex items-center justify-between text-xs text-[#5c5e63]">
+          <span>
+            Hiển thị <strong className="text-[#171a17] font-mono">{filteredItems.length}</strong> /{' '}
+            <span className="font-mono">{menuItems.length}</span> món ăn
+          </span>
+          {(selectedCategory !== 'all' ||
+            availabilityFilter !== 'all' ||
+            pricingFilter !== 'all' ||
+            searchQuery.trim() !== '') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('all')
+                setAvailabilityFilter('all')
+                setPricingFilter('all')
+                setSearchQuery('')
+              }}
+              className="text-xs font-semibold text-[#171a17] hover:underline"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
+
+        {filteredItems.length === 0 ? (
+          <div className="py-16 text-center px-4">
+            <div className="w-11 h-11 rounded-2xl bg-[#f6f5f3] border border-[#e2e3e3] flex items-center justify-center mx-auto mb-3 text-[#787979]">
+              <Utensils className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-[15.5px] font-medium tracking-[-0.25px] text-[#171a17]">
-                Danh Sách Món Thực Đơn
-              </h2>
-              <p className="text-[11px] text-[#8a8f89]">
-                Cập nhật bảng giá và trạng thái phục vụ thời gian thực
-              </p>
-            </div>
+            <p className="text-sm font-semibold text-[#171a17]">
+              Không tìm thấy món ăn nào phù hợp
+            </p>
+            <p className="text-xs text-[#787979] mt-1">
+              Thử đổi từ khóa tìm kiếm, danh mục hoặc thêm món mới vào thực đơn.
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={() => showToast('Mở tùy chọn bảng thực đơn')}
-            className="w-7 h-7 rounded-lg hover:bg-stone-100 flex items-center justify-center text-[#8e9094] transition"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#f0f0ee] text-[12px] font-normal text-[#8a8f89] bg-[#faf9f7]">
-                <th className="py-3 px-5 font-normal">Tên món & Mô tả</th>
-                <th className="py-3 px-4 font-normal">Danh mục</th>
-                <th className="py-3 px-4 font-normal">Đơn giá</th>
-                <th className="py-3 px-4 font-normal">Kênh phục vụ</th>
-                <th className="py-3 px-4 font-normal text-center">Bật/Tắt Còn món</th>
-                <th className="py-3 px-5 font-normal text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#f7f6f4] text-[#171a17]">
-              {filteredItems.map((item) => {
-                const isAvailable = item.available
-
-                return (
-                  <tr key={item.id} className="hover:bg-[#faf9f7] transition group">
-                    <td className="py-3.5 px-5 max-w-sm">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center space-x-2 flex-wrap">
-                          <span className="font-medium text-[#171a17] text-[13.5px]">{item.name}</span>
-                          {item.is_signature && (
-                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-[5px] bg-[#edf3fd] text-[#3d78e3] text-[10px] font-medium">
-                              <Star className="w-2.5 h-2.5 text-[#3d78e3]" />
-                              <span>Đặc sản</span>
-                            </span>
-                          )}
-                          {item.is_bestseller && (
-                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-[5px] bg-[#fef3c7] text-[#92400e] text-[10px] font-medium">
-                              <Flame className="w-2.5 h-2.5 text-amber-500" />
-                              <span>Bán chạy</span>
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11.5px] text-[#787979] line-clamp-1">
-                          {item.description}
-                        </p>
+        ) : (
+          <ul aria-label="Danh sách món ăn" className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
+            {filteredItems.map((item) => {
+              const price = formatAdminMenuPrice(item)
+              const imageUrl = sanitizeSafeImageUrl(item.image_path)
+              const category = item.category_name || categories.find((entry) => entry.id === item.category_id)?.name || 'Danh mục'
+              const StockIcon = item.available ? CheckCircle2 : XCircle
+              const VisibilityIcon = item.published ? EyeOff : Eye
+              const isBusy = togglingId !== null
+              return (
+                <li key={item.id} className="flex min-w-0 flex-col rounded-xl border border-[#e2e3e3] bg-white p-3">
+                  <div className="flex items-start gap-3">
+                    {imageUrl ? (
+                      <img src={imageUrl} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10" />
+                    ) : (
+                      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#f6f5f3] text-[#656a65]">
+                        <Utensils size={17} aria-hidden="true" />
                       </div>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-[6px] text-[11px] font-medium bg-[#f1f1ee] text-[#555]">
-                        {item.category_name || 'Món chính'}
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-[#5c5e63] break-words">{category}</p>
+                      <h2 className="text-sm font-bold text-[#171a17] break-words">{item.name}</h2>
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#171a17]">{price.primary}</p>
+                    </div>
+                  </div>
+                  {(item.description || item.serving_size) && (
+                    <p className="mt-2 line-clamp-2 break-words text-xs text-[#5c5e63]">
+                      {[item.serving_size, item.description].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                  <div className="mt-2 mb-3 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                    {item.allow_dine_in && <span className="rounded-md bg-[#f0f5ea] px-2 py-1 text-[#355729]">Tại bàn</span>}
+                    {item.allow_delivery && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-800">Giao / Mang đi</span>}
+                    {item.is_signature && <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-amber-800"><Star size={12} aria-hidden="true" /> Đặc sản</span>}
+                    {item.is_bestseller && <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-1 text-orange-800"><Flame size={12} aria-hidden="true" /> Bán chạy</span>}
+                    {!isAdminMenuItemVisible(item) && (
+                      <span className="rounded-md bg-stone-200 px-2 py-1 text-stone-800">
+                        {item.published ? 'Danh mục đang ẩn' : 'Đang ẩn'}
                       </span>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <span className="font-mono font-semibold text-[#171a17] text-[13.5px]">
-                        {item.price_vnd.toLocaleString('vi-VN')}đ
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center space-x-1.5 text-[11px]">
-                        {item.allow_dine_in && (
-                          <span className="px-2 py-0.5 rounded-[5px] bg-stone-100 text-stone-700 font-medium">
-                            Tại bàn
-                          </span>
-                        )}
-                        {item.allow_delivery && (
-                          <span className="px-2 py-0.5 rounded-[5px] bg-[#e4f7c6] text-[#2e5b15] font-medium">
-                            Giao hàng
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Operational Fast Toggle Button */}
-                    <td className="py-3.5 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleAvailable(item.id)}
-                        className={`inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-[11px] font-medium transition border active:scale-95 ${
-                          isAvailable
-                            ? 'bg-[#eaf7e8] border-[#cbe9c8] text-[#2fa32a] hover:bg-[#dcf2d9]'
-                            : 'bg-[#fceae6] border-[#f5c6be] text-[#c93424] hover:bg-[#fadad3]'
-                        }`}
-                        title="Bấm để chuyển trạng thái Còn/Hết món nhanh"
-                      >
-                        {isAvailable ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#2fa32a]" />
-                            <span>Còn món</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="w-3.5 h-3.5 text-[#c93424]" />
-                            <span>HẾT MÓN</span>
-                          </>
-                        )}
-                      </button>
-                    </td>
-
-                    <td className="py-3.5 px-5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(item)}
-                        className="inline-flex items-center space-x-1 p-1.5 text-[#8a8f89] hover:text-[#171a17] hover:bg-stone-100 rounded-[8px] transition"
-                        title="Chỉnh sửa món ăn"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        <span className="text-[11px] font-medium">Sửa</span>
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-
-              {filteredItems.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-[#8a8f89]">
-                    <Utensils className="w-8 h-8 mx-auto mb-2 text-stone-300" />
-                    <p className="text-xs font-medium">Không tìm thấy món ăn nào phù hợp</p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                    )}
+                  </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[#e2e3e3] pt-2.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleQuickToggleField(item, 'available')}
+                      aria-label={`${item.available ? 'Còn món' : 'Hết món'}: ${item.name}`}
+                      aria-pressed={item.available}
+                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+                        item.available ? 'border-[#c4e899] bg-[#e4f7c6] text-[#2c4700]' : 'border-rose-200 bg-rose-50 text-rose-800'
+                      }`}
+                    >
+                      <StockIcon size={15} aria-hidden="true" />
+                      {item.available ? 'Còn món' : 'Hết món'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleQuickToggleField(item, 'published')}
+                      aria-label={`${item.published ? 'Ẩn' : 'Hiện'} món: ${item.name}`}
+                      className="elera-btn-secondary min-h-11 gap-1.5 px-2.5 text-xs"
+                    >
+                      <VisibilityIcon size={15} aria-hidden="true" />
+                      {item.published ? 'Ẩn món' : 'Hiện món'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleOpenEdit(item)}
+                      aria-label={`Sửa món: ${item.name}`}
+                      className="elera-btn-secondary ml-auto min-h-11 gap-1.5 px-2.5 text-xs"
+                    >
+                      <Edit2 size={14} aria-hidden="true" /> Sửa
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </div>
 
-      {/* Modal: Edit or Create Menu Item */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-xs animate-in fade-in duration-150">
-          <div
-            style={{ boxShadow: '0 20px 40px -15px rgba(0,0,0,0.15)' }}
-            className="relative w-full max-w-lg bg-white rounded-[24px] border border-[#e2e3e3] overflow-hidden"
+        <Dialog
+          isOpen={isDishModalOpen}
+          onClose={handleCloseDishModal}
+          title={editingItem ? `Chỉnh sửa món: ${editingItem.name}` : 'Thêm món ăn mới'}
+          closeOnOverlayClick={false}
+          className="!max-w-2xl"
+        >
+          <form
+            onSubmit={handleSaveDish}
+            className="flex max-h-[calc(100dvh-2rem)] flex-col"
           >
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-[#f0f0ee] flex items-center justify-between bg-[#faf9f7]">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-[8px] bg-[#424242] text-white flex items-center justify-center shadow-2xs">
-                  <Utensils className="w-4 h-4 text-[#7cd56e]" />
-                </div>
-                <h3 className="text-[15px] font-medium text-[#171a17]">
-                  {editingItem ? 'Chỉnh sửa món ăn' : 'Thêm món mới vào thực đơn'}
-                </h3>
+            <div className="px-5 py-4 border-b border-[#e2e3e3] bg-[#faf9f7] flex items-center justify-between shrink-0">
+              <div className="min-w-0">
+                <h2 className="break-words text-base font-bold text-[#171a17]">
+                  {editingItem ? `Chỉnh sửa món: ${editingItem.name}` : 'Thêm món ăn mới'}
+                </h2>
+                <p className="text-[11px] text-[#787979]">
+                  {editingItem
+                    ? `Phiên bản hiện tại v${editingItem.version} · Cập nhật đồng bộ thời gian thực`
+                    : 'Món mới sẽ xuất hiện ngay trên POS và thực đơn sau khi lưu'}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full text-[#8a8f89] hover:text-[#171a17] hover:bg-stone-100 flex items-center justify-center transition"
+                onClick={handleCloseDishModal}
+                aria-label="Đóng hộp thoại món ăn"
+                disabled={isSavingDish || isUploadingImage}
+                className="elera-icon-btn !h-11 !w-11 shrink-0 rounded-lg"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleSaveItem} className="p-6 space-y-4">
-              <div>
-                <label className="block text-[12px] font-medium text-[#171a17] mb-1.5">
-                  Tên món ăn <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ví dụ: Bò xào cần tỏi"
-                  value={modalForm.name}
-                  onChange={(e) => setModalForm({ ...modalForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-[#f6f5f3] hover:bg-[#f1f1ee] focus:bg-white border border-[#e2e3e3] rounded-[12px] text-[#171a17] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 transition"
-                />
-              </div>
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {modalError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{modalError}</span>
+                </div>
+              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[12px] font-medium text-[#171a17] mb-1.5">
-                    Danh mục <span className="text-rose-500">*</span>
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <label className="block sm:col-span-2">
+                  <span className="elera-label">Tên món ăn *</span>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="VD: Gà nướng mẹt tre Tây Bắc"
+                    className="elera-input w-full"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="elera-label">Danh mục *</span>
                   <select
-                    value={modalForm.category_id}
-                    onChange={(e) => setModalForm({ ...modalForm, category_id: e.target.value })}
-                    className="w-full px-3.5 py-2 text-xs bg-[#f6f5f3] border border-[#e2e3e3] rounded-[12px] text-[#171a17] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 transition"
+                    required
+                    value={form.category_id}
+                    onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                    className="elera-select w-full"
                   >
-                    {SAMPLE_CATEGORIES.filter((c) => c.id !== 'cat-all').map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    <option value="">-- Chọn danh mục --</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name} {!cat.active ? '(Đang ẩn)' : ''}
                       </option>
                     ))}
                   </select>
-                </div>
+                </label>
 
-                <div>
-                  <label className="block text-[12px] font-medium text-[#171a17] mb-1.5">
-                    Đơn giá (VNĐ) <span className="text-rose-500">*</span>
-                  </label>
+                <label className="block">
+                  <span className="elera-label">Phương thức tính giá *</span>
+                  <select
+                    value={form.pricing_mode}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        pricing_mode: e.target.value as MenuItemFormValues['pricing_mode'],
+                      })
+                    }
+                    className="elera-select w-full"
+                  >
+                    {editingItem?.pricing_mode === 'unknown' && <option value="unknown">Chưa niêm yết</option>}
+                    <option value="fixed">Giá cố định (VNĐ)</option>
+                    <option value="range">Theo khung giá (Nhỏ / Vừa / Lớn)</option>
+                    <option value="market">Theo thời giá (Báo giá tại bàn)</option>
+                  </select>
+                </label>
+              </div>
+
+              {form.pricing_mode === 'fixed' && (
+                <label className="block">
+                  <span className="elera-label">Đơn giá (VNĐ) *</span>
                   <input
                     type="number"
                     required
                     min={0}
-                    step={1000}
-                    value={modalForm.price_vnd}
-                    onChange={(e) => setModalForm({ ...modalForm, price_vnd: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2 text-xs bg-[#f6f5f3] border border-[#e2e3e3] rounded-[12px] text-[#171a17] font-mono focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 transition"
+                    max={1000000000}
+                    step={1}
+                    value={form.price_vnd}
+                    onChange={(e) => setForm({ ...form, price_vnd: Number(e.target.value) })}
+                    className="elera-input w-full font-mono"
                   />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium text-[#171a17] mb-1.5">
-                  Mô tả món ăn / Thành phần
                 </label>
+              )}
+
+              {form.pricing_mode === 'range' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3]">
+                  <label className="block">
+                    <span className="elera-label">Giá tối thiểu (VNĐ) *</span>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      step={1}
+                      value={form.price_min}
+                      onChange={(e) => setForm({ ...form, price_min: Number(e.target.value) })}
+                      className="elera-input w-full font-mono bg-white"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="elera-label">Giá tối đa (VNĐ) *</span>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      step={1}
+                      value={form.price_max}
+                      onChange={(e) => setForm({ ...form, price_max: Number(e.target.value) })}
+                      className="elera-input w-full font-mono bg-white"
+                    />
+                  </label>
+                  <p className="sm:col-span-2 text-[11px] text-[#787979]">
+                    Khách và thu ngân có thể chọn khẩu phần theo nấc 5.000đ / 10.000đ trong khoảng này.
+                  </p>
+                </div>
+              )}
+
+              {form.pricing_mode === 'market' && (
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900">
+                  Món theo thời giá sẽ hiển thị nhãn <strong>“Theo thời giá”</strong> trên thực đơn và yêu cầu nhân viên xác nhận giá trực tiếp cùng khách.
+                </div>
+              )}
+
+              <label className="block">
+                <span className="elera-label">Mô tả món ăn &amp; thành phần</span>
                 <textarea
                   rows={2}
-                  placeholder="Ghi chú nguyên liệu, khẩu phần, gia vị..."
-                  value={modalForm.description}
-                  onChange={(e) => setModalForm({ ...modalForm, description: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs bg-[#f6f5f3] hover:bg-[#f1f1ee] focus:bg-white border border-[#e2e3e3] rounded-[12px] text-[#171a17] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 transition"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Nguyên liệu chính, hương vị đặc trưng, món ăn kèm..."
+                  className="elera-input w-full py-2"
                 />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block">
+                  <span className="elera-label">Khẩu phần</span>
+                  <input
+                    type="text"
+                    value={form.serving_size}
+                    onChange={(e) => setForm({ ...form, serving_size: e.target.value })}
+                    placeholder="VD: 2–3 người"
+                    className="elera-input w-full"
+                  />
+                </label>
+                <label className="block">
+                  <span className="elera-label">Thời gian chuẩn bị</span>
+                  <input
+                    type="text"
+                    value={form.delivery_eta}
+                    onChange={(e) => setForm({ ...form, delivery_eta: e.target.value })}
+                    placeholder="VD: 15–20 phút"
+                    className="elera-input w-full"
+                  />
+                </label>
+                <label className="block">
+                  <span className="elera-label">Độ cay (0–3)</span>
+                  <select
+                    value={form.spice_level}
+                    onChange={(e) => setForm({ ...form, spice_level: Number(e.target.value) })}
+                    className="elera-select w-full"
+                  >
+                    <option value={0}>0 — Không cay</option>
+                    <option value={1}>1 — Cay nhẹ</option>
+                    <option value={2}>2 — Cay vừa</option>
+                    <option value={3}>3 — Cay nồng</option>
+                  </select>
+                </label>
               </div>
 
-              {/* Toggles */}
-              <div className="pt-2.5 border-t border-[#f0f0ee] space-y-2.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[#171a17]">Trạng thái phục vụ (Còn món)</span>
+              <div className="p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#171a17]">Hình ảnh món ăn</span>
+                  <button
+                    type="button"
+                    disabled={isUploadingImage || isSavingDish}
+                    onClick={() => imageInput.current?.click()}
+                    className="elera-btn-secondary min-h-11 gap-1.5 px-2.5 text-xs"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    {isUploadingImage ? 'Đang tải ảnh...' : 'Tải ảnh'}
+                  </button>
                   <input
-                    type="checkbox"
-                    checked={modalForm.available}
-                    onChange={(e) => setModalForm({ ...modalForm, available: e.target.checked })}
-                    className="rounded text-[#424242] focus:ring-[#7cd56e] w-4 h-4 accent-[#424242]"
+                    ref={imageInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isUploadingImage || isSavingDish}
+                    onChange={(e) => void handleImageUpload(e)}
+                    className="hidden"
                   />
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[#171a17]">Cho phép phục vụ tại quán</span>
+                <div className="flex items-center gap-2.5">
+                  {sanitizeSafeImageUrl(form.image_path) && (
+                    <img
+                      src={sanitizeSafeImageUrl(form.image_path)!}
+                      alt="Xem trước"
+                      className="w-12 h-12 rounded-xl object-cover border border-[#e2e3e3] bg-white shrink-0"
+                    />
+                  )}
                   <input
-                    type="checkbox"
-                    checked={modalForm.allow_dine_in}
-                    onChange={(e) => setModalForm({ ...modalForm, allow_dine_in: e.target.checked })}
-                    className="rounded text-[#424242] focus:ring-[#7cd56e] w-4 h-4 accent-[#424242]"
+                    type="text"
+                    value={form.image_path}
+                    disabled={isUploadingImage || isSavingDish}
+                    onChange={(e) => setForm({ ...form, image_path: e.target.value })}
+                    placeholder="/images/menu/dishes/... hoặc liên kết HTTPS"
+                    aria-label="Đường dẫn ảnh món"
+                    className="elera-input min-w-0 flex-1 bg-white text-xs"
                   />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[#171a17]">Cho phép giao hàng online</span>
-                  <input
-                    type="checkbox"
-                    checked={modalForm.allow_delivery}
-                    onChange={(e) => setModalForm({ ...modalForm, allow_delivery: e.target.checked })}
-                    className="rounded text-[#424242] focus:ring-[#7cd56e] w-4 h-4 accent-[#424242]"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[#171a17]">Món đặc sản (Signature)</span>
-                  <input
-                    type="checkbox"
-                    checked={modalForm.is_signature}
-                    onChange={(e) => setModalForm({ ...modalForm, is_signature: e.target.checked })}
-                    className="rounded text-[#424242] focus:ring-[#7cd56e] w-4 h-4 accent-[#424242]"
-                  />
+                  {form.image_path && (
+                    <button
+                      type="button"
+                      disabled={isUploadingImage || isSavingDish}
+                      onClick={() => setForm({ ...form, image_path: '' })}
+                      className="elera-btn-secondary min-h-11 shrink-0 px-2.5 text-xs"
+                    >
+                      Xóa ảnh
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Actions */}
-              <div className="pt-4 border-t border-[#f0f0ee] flex items-center justify-end space-x-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                {(
+                  [
+                    ['published', 'Hiển thị trên thực đơn khách'],
+                    ['available', 'Còn món trong ca (Nhận gọi món)'],
+                    ['allow_dine_in', 'Phục vụ ăn tại bàn'],
+                    ['allow_delivery', 'Giao tận nơi & Mang đi'],
+                    ['is_signature', 'Món đặc sản (Signature)'],
+                    ['is_bestseller', 'Món bán chạy (Bestseller)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-[#e2e3e3] hover:bg-[#faf9f7] cursor-pointer"
+                  >
+                    <span className="font-medium text-[#171a17]">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#2b2e2c]"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {confirmArchiveDish && editingItem && (
+              <div className="border-t border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900" role="status">
+                <p>Ẩn “{editingItem.name}” khỏi thực đơn khách?</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" disabled={isSavingDish} onClick={() => setConfirmArchiveDish(false)} className="elera-btn-secondary min-h-11 px-3 text-xs">Giữ món</button>
+                  <button type="button" disabled={isSavingDish} onClick={() => void handleArchiveDish(editingItem)} className="min-h-11 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white">Xác nhận lưu trữ</button>
+                </div>
+              </div>
+            )}
+            <div className="px-4 py-3 border-t border-[#e2e3e3] bg-[#faf9f7] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div>
+                {editingItem && editingItem.published && (
+                  <button
+                    type="button"
+                    disabled={isSavingDish || isUploadingImage || confirmArchiveDish}
+                    onClick={() => {
+                      setModalError(null)
+                      setConfirmArchiveDish(true)
+                    }}
+                    className="elera-btn-secondary min-h-11 px-3 text-xs text-rose-700 border-rose-200 hover:bg-rose-50 gap-1.5"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>Ẩn &amp; lưu trữ món</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-[#5c5e63] hover:text-[#171a17] hover:bg-stone-100 rounded-[10px] transition"
+                  disabled={isSavingDish || isUploadingImage}
+                  onClick={handleCloseDishModal}
+                  className="elera-btn-secondary min-h-11 px-4 text-xs"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#2b2e2c] hover:bg-black text-white rounded-[10px] text-xs font-medium transition shadow-xs active:scale-95"
+                  disabled={isSavingDish || isUploadingImage || confirmArchiveDish}
+                  className="elera-btn-primary min-h-11 px-4 text-xs shadow-xs"
                 >
-                  Lưu món ăn
+                  {isSavingDish ? 'Đang lưu...' : editingItem ? 'Lưu thay đổi' : 'Tạo món ăn'}
                 </button>
               </div>
-            </form>
+            </div>
+          </form>
+        </Dialog>
+
+        <Dialog
+          isOpen={isCatModalOpen}
+          onClose={() => { if (!isSavingCat) setIsCatModalOpen(false) }}
+          title="Quản lý Danh mục Thực đơn"
+          closeOnOverlayClick={false}
+          className="!max-w-xl"
+        >
+          <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+            <div className="px-5 py-4 border-b border-[#e2e3e3] bg-[#faf9f7] flex items-center justify-between shrink-0">
+              <div>
+                <h2 id="cat-modal-title" className="text-base font-bold text-[#171a17]">
+                  Quản lý Danh mục Thực đơn
+                </h2>
+                <p className="text-[11px] text-[#787979]">
+                  Sắp xếp thứ tự hiển thị và bật/tắt nhóm món trên thực đơn
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingCat}
+                onClick={() => setIsCatModalOpen(false)}
+                aria-label="Đóng quản lý danh mục"
+                className="elera-icon-btn !h-11 !w-11 shrink-0 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {catError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{catError}</span>
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSaveCategory}
+                className="p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3] space-y-3"
+              >
+                <div className="text-xs font-bold text-[#171a17]">
+                  {editingCat ? `Sửa danh mục: ${editingCat.name}` : 'Thêm danh mục mới'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={100}
+                    value={catForm.name}
+                    onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
+                    placeholder="Tên danh mục..."
+                    aria-label="Tên danh mục"
+                    className="elera-input sm:col-span-2 bg-white"
+                  />
+                  <input
+                    type="number"
+                    value={catForm.sort_order}
+                    onChange={(e) => setCatForm({ ...catForm, sort_order: Number(e.target.value) })}
+                    placeholder="Thứ tự"
+                    aria-label="Thứ tự hiển thị"
+                    className="elera-input bg-white font-mono"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#171a17] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={catForm.active}
+                      onChange={(e) => setCatForm({ ...catForm, active: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#2b2e2c]"
+                    />
+                    <span>Đang hoạt động (Hiển thị trên menu)</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {editingCat && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCat(null)
+                          setCatForm({ name: '', sort_order: categories.length + 1, active: true })
+                        }}
+                        className="elera-btn-secondary min-h-11 px-3 text-xs"
+                      >
+                        Hủy sửa
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={isSavingCat}
+                      className="elera-btn-primary min-h-11 px-3.5 text-xs"
+                    >
+                      {isSavingCat ? 'Đang lưu...' : editingCat ? 'Cập nhật' : '+ Thêm nhóm'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div className="divide-y divide-[#e2e3e3] border border-[#e2e3e3] rounded-xl overflow-hidden">
+                {categories.map((cat) => {
+                  const count = categoryCounts.get(cat.id) || 0
+                  return (
+                    <div
+                      key={cat.id}
+                      className="px-3.5 py-2.5 bg-white text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#171a17] flex items-center gap-2">
+                          <span className="font-mono text-[10px] text-[#8a8f89]">#{cat.sort_order}</span>
+                          <span className="min-w-0 break-words">{cat.name}</span>
+                          {!cat.active && (
+                            <span className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-[10px]">
+                              Đã ẩn
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-[#787979]">{count} món liên kết</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isSavingCat}
+                          onClick={() => {
+                            setConfirmCategory(null)
+                            setCatError(null)
+                            setEditingCat(cat)
+                            setCatForm({
+                              name: cat.name,
+                              sort_order: cat.sort_order,
+                              active: cat.active,
+                            })
+                          }}
+                          aria-label={`Sửa danh mục: ${cat.name}`}
+                          className="elera-btn-secondary min-h-11 px-2.5 text-xs"
+                        >
+                          Sửa
+                        </button>
+                        {(cat.active || count === 0) && <button
+                          type="button"
+                          disabled={isSavingCat}
+                          onClick={() => setConfirmCategory(cat)}
+                          aria-label={`${count > 0 ? 'Ẩn' : 'Xóa'} danh mục: ${cat.name}`}
+                          className="elera-icon-btn !h-11 !w-11 rounded-lg text-rose-600 hover:bg-rose-50"
+                        >
+                          {count > 0 ? <EyeOff className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        </button>}
+                      </div>
+                      </div>
+                      {confirmCategory?.id === cat.id && (
+                        <div className="mt-2 rounded-lg bg-rose-50 p-3 text-rose-900">
+                          <p>{count > 0 ? `Ẩn danh mục và các món thuộc “${cat.name}” khỏi thực đơn khách?` : `Xóa danh mục trống “${cat.name}”?`}</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <button type="button" disabled={isSavingCat} onClick={() => setConfirmCategory(null)} className="elera-btn-secondary min-h-11 px-3 text-xs">Giữ danh mục</button>
+                            <button type="button" disabled={isSavingCat} onClick={() => void handleDeleteOrArchiveCategory(cat)} className="min-h-11 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white">Xác nhận {count > 0 ? 'ẩn' : 'xóa'}</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        </Dialog>
     </div>
   )
 }

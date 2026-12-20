@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type FC, type FormEvent } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, type FC, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Calendar,
@@ -14,6 +14,9 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react'
+import { sanitizePhoneHref } from '@/shared/lib/security'
+import { ApiError } from '@/shared/lib/api/types'
+import { Dialog } from '@/shared/ui/Dialog'
 import { useAdmin } from '../layout/AdminContext'
 import {
   getAdminReservations,
@@ -31,17 +34,21 @@ export const AdminReservationsPage: FC = () => {
   const { refreshKey, triggerRefresh } = useAdmin()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const dateParam = searchParams.get('date') || getVietnamNow().isoDate
-  const statusParam = (searchParams.get('status') as ReservationStatus | 'all') || 'all'
-  const searchParam = searchParams.get('search') || ''
-
-  const [date, setDate] = useState<string>(dateParam)
-  const [statusFilter, setStatusFilter] = useState<ReservationStatus | 'all'>(statusParam)
-  const [searchTerm, setSearchTerm] = useState<string>(searchParam)
+  const date = searchParams.get('date') ?? getVietnamNow().isoDate
+  const statusFilter = searchParams.get('status') || 'all'
+  const search = searchParams.get('search') || ''
+  const [searchDraft, setSearchDraft] = useState({ source: search, text: search })
+  const searchTerm = searchDraft.source === search ? searchDraft.text : search
 
   const [reservations, setReservations] = useState<AdminReservationItem[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const loadedPages = useRef(1)
+  const filterKey = JSON.stringify([date, statusFilter, search])
+  const previousFilter = useRef(filterKey)
+  const listRequest = useRef(0)
 
   // Selected reservation for modal
   const selectedId = searchParams.get('id')
@@ -56,55 +63,112 @@ export const AdminReservationsPage: FC = () => {
   const [rejectionReason, setRejectionReason] = useState<string>('')
   const [showRejectInput, setShowRejectInput] = useState<boolean>(false)
   const [isSubmittingAction, setIsSubmittingAction] = useState<boolean>(false)
+  const [needsDetailReload, setNeedsDetailReload] = useState(false)
+  const [detailRevision, setDetailRevision] = useState(0)
+  const [confirmTransition, setConfirmTransition] = useState<{ status: ReservationStatus; reason: string } | null>(null)
+  const activeDetail = useRef(selectedId)
+  useLayoutEffect(() => {
+    activeDetail.current = selectedId
+    return () => { activeDetail.current = null }
+  }, [selectedId])
 
-  const loadReservations = useCallback(async () => {
+  const loadMore = async () => {
+    if (!nextCursor || isLoading || isLoadingMore) return
+    const request = listRequest.current
+    setIsLoadingMore(true)
     try {
-      setIsLoading(true)
       setError(null)
       const data = await getAdminReservations({
         date: date || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        search: searchTerm.trim() || undefined,
+        search: search || undefined,
         limit: 100,
+        cursor: nextCursor,
       })
-      setReservations(data.items)
+      if (request !== listRequest.current) return
+      setReservations(current => [...current, ...data.items.filter(item => !current.some(existing => existing.id === item.id))])
+      setNextCursor(data.next_cursor)
+      loadedPages.current += 1
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách đặt bàn')
+      if (request === listRequest.current) setError(err instanceof Error ? err.message : 'Không thể tải thêm đặt bàn')
     } finally {
-      setIsLoading(false)
+      if (request === listRequest.current) setIsLoadingMore(false)
     }
-  }, [date, statusFilter, searchTerm])
+  }
 
   useEffect(() => {
-    void loadReservations()
-  }, [loadReservations, refreshKey])
+    listRequest.current += 1
+    const request = listRequest.current
+    setIsLoading(true)
+    setIsLoadingMore(false)
+    setError(null)
+    if (filterKey !== previousFilter.current) {
+      previousFilter.current = filterKey
+      loadedPages.current = 1
+      setReservations([])
+      setNextCursor(null)
+    }
+    const load = async () => {
+      const items: AdminReservationItem[] = []
+      let cursor: string | null = null
+      for (let index = 0; index < loadedPages.current; index += 1) {
+        const data = await getAdminReservations({
+          date: date || undefined,
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+          search: search || undefined,
+          limit: 100,
+          cursor: cursor || undefined,
+        })
+        if (request !== listRequest.current) return
+        items.push(...data.items)
+        cursor = data.next_cursor
+        if (!cursor) break
+      }
+      if (request !== listRequest.current) return
+      setReservations(items)
+      setNextCursor(cursor)
+    }
+    void load().catch((err: unknown) => {
+      if (request !== listRequest.current) return
+      setReservations([])
+      setNextCursor(null)
+      setError(err instanceof Error ? err.message : 'Không thể tải danh sách đặt bàn')
+    }).finally(() => {
+      if (request === listRequest.current) setIsLoading(false)
+    })
+    return () => { listRequest.current += 1 }
+  }, [date, statusFilter, search, refreshKey, filterKey])
 
-  // Load single reservation detail when modal opens
-  const loadDetail = useCallback(async (id: string) => {
-    try {
-      setIsDetailLoading(true)
-      setDetailActionError(null)
-      setDetailActionSuccess(null)
-      const item = await getAdminReservation(id)
+  useEffect(() => {
+    setSelectedResv(null)
+    setDetailActionError(null)
+    setDetailActionSuccess(null)
+    setNeedsDetailReload(false)
+    setShowRejectInput(false)
+    setRejectionReason('')
+    setConfirmTransition(null)
+    if (!selectedId) return
+    let active = true
+    setIsDetailLoading(true)
+    void getAdminReservation(selectedId).then(item => {
+      if (!active) return
       setSelectedResv(item)
       setContactOutcomeInput(item.contact_outcome || '')
       setInternalNoteInput(item.internal_note || '')
-      setShowRejectInput(false)
-      setRejectionReason('')
-    } catch (err: unknown) {
-      setDetailActionError(err instanceof Error ? err.message : 'Không thể tải chi tiết đặt bàn')
-    } finally {
-      setIsDetailLoading(false)
-    }
-  }, [])
+    }).catch((err: unknown) => {
+      if (active) setDetailActionError(err instanceof Error ? err.message : 'Không thể tải chi tiết đặt bàn')
+    }).finally(() => {
+      if (active) setIsDetailLoading(false)
+    })
+    return () => { active = false }
+  }, [selectedId, detailRevision])
 
-  useEffect(() => {
-    if (selectedId) {
-      void loadDetail(selectedId)
-    } else {
-      setSelectedResv(null)
+  const handleDetailFailure = (err: unknown, fallback: string) => {
+    setDetailActionError(err instanceof Error ? err.message : fallback)
+    if (!(err instanceof ApiError) || err.code === 'VERSION_CONFLICT') {
+      setNeedsDetailReload(true)
     }
-  }, [selectedId, loadDetail])
+  }
 
   const openDetail = (id: string) => {
     const next = new URLSearchParams(searchParams)
@@ -113,6 +177,7 @@ export const AdminReservationsPage: FC = () => {
   }
 
   const closeDetail = () => {
+    if (isSubmittingAction) return
     const next = new URLSearchParams(searchParams)
     next.delete('id')
     setSearchParams(next)
@@ -120,15 +185,12 @@ export const AdminReservationsPage: FC = () => {
   }
 
   const handleDateChange = (newDate: string) => {
-    setDate(newDate)
     const next = new URLSearchParams(searchParams)
-    if (newDate) next.set('date', newDate)
-    else next.delete('date')
+    next.set('date', newDate)
     setSearchParams(next)
   }
 
   const handleStatusFilterChange = (newStatus: ReservationStatus | 'all') => {
-    setStatusFilter(newStatus)
     const next = new URLSearchParams(searchParams)
     if (newStatus !== 'all') next.set('status', newStatus)
     else next.delete('status')
@@ -137,15 +199,18 @@ export const AdminReservationsPage: FC = () => {
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault()
+    const submitted = searchTerm.trim()
     const next = new URLSearchParams(searchParams)
-    if (searchTerm.trim()) next.set('search', searchTerm.trim())
+    if (submitted) next.set('search', submitted)
     else next.delete('search')
+    setSearchDraft({ source: submitted, text: submitted })
     setSearchParams(next)
   }
 
   // State transitions
+  const actionsDisabled = isSubmittingAction || needsDetailReload
   const handleTransition = async (targetStatus: ReservationStatus, reason?: string) => {
-    if (!selectedResv) return
+    if (!selectedResv || actionsDisabled) return
     setIsSubmittingAction(true)
     setDetailActionError(null)
     setDetailActionSuccess(null)
@@ -156,13 +221,16 @@ export const AdminReservationsPage: FC = () => {
         target_status: targetStatus,
         reason,
       })
-      setSelectedResv(updated)
-      setDetailActionSuccess(`Đã chuyển trạng thái sang "${getStatusLabel(targetStatus)}"`)
-      setShowRejectInput(false)
-      setRejectionReason('')
+      if (activeDetail.current === updated.id) {
+        setSelectedResv(updated)
+        setDetailActionSuccess(`Đã chuyển trạng thái sang "${getStatusLabel(targetStatus)}"`)
+        setShowRejectInput(false)
+        setRejectionReason('')
+        setConfirmTransition(null)
+      }
       triggerRefresh()
     } catch (err: unknown) {
-      setDetailActionError(err instanceof Error ? err.message : 'Không thể chuyển trạng thái đặt bàn')
+      if (activeDetail.current === selectedResv.id) handleDetailFailure(err, 'Không thể chuyển trạng thái đặt bàn')
     } finally {
       setIsSubmittingAction(false)
     }
@@ -171,7 +239,7 @@ export const AdminReservationsPage: FC = () => {
   // Contact outcome update
   const handleSaveContact = async (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedResv || !contactOutcomeInput.trim()) return
+    if (!selectedResv || actionsDisabled || !contactOutcomeInput.trim()) return
     setIsSubmittingAction(true)
     setDetailActionError(null)
     setDetailActionSuccess(null)
@@ -181,11 +249,13 @@ export const AdminReservationsPage: FC = () => {
         expected_version: selectedResv.version,
         outcome: contactOutcomeInput.trim(),
       })
-      setSelectedResv(updated)
-      setDetailActionSuccess('Đã cập nhật kết quả liên hệ')
+      if (activeDetail.current === updated.id) {
+        setSelectedResv(updated)
+        setDetailActionSuccess('Đã cập nhật kết quả liên hệ')
+      }
       triggerRefresh()
     } catch (err: unknown) {
-      setDetailActionError(err instanceof Error ? err.message : 'Lỗi cập nhật liên hệ')
+      if (activeDetail.current === selectedResv.id) handleDetailFailure(err, 'Lỗi cập nhật liên hệ')
     } finally {
       setIsSubmittingAction(false)
     }
@@ -194,7 +264,7 @@ export const AdminReservationsPage: FC = () => {
   // Internal note update
   const handleSaveNote = async (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedResv) return
+    if (!selectedResv || actionsDisabled) return
     setIsSubmittingAction(true)
     setDetailActionError(null)
     setDetailActionSuccess(null)
@@ -204,11 +274,13 @@ export const AdminReservationsPage: FC = () => {
         expected_version: selectedResv.version,
         internal_note: internalNoteInput.trim(),
       })
-      setSelectedResv(updated)
-      setDetailActionSuccess('Đã cập nhật ghi chú nội bộ')
+      if (activeDetail.current === updated.id) {
+        setSelectedResv(updated)
+        setDetailActionSuccess('Đã cập nhật ghi chú nội bộ')
+      }
       triggerRefresh()
     } catch (err: unknown) {
-      setDetailActionError(err instanceof Error ? err.message : 'Lỗi cập nhật ghi chú')
+      if (activeDetail.current === selectedResv.id) handleDetailFailure(err, 'Lỗi cập nhật ghi chú')
     } finally {
       setIsSubmittingAction(false)
     }
@@ -237,25 +309,25 @@ export const AdminReservationsPage: FC = () => {
     switch (status) {
       case 'pending':
         return (
-          <span className="inline-flex items-center gap-1 bg-amber-950/80 text-amber-300 border border-amber-800/80 px-2.5 py-0.5 rounded-full font-medium text-xs">
+          <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
             <Clock size={12} /> Chờ duyệt
           </span>
         )
       case 'confirmed':
         return (
-          <span className="inline-flex items-center gap-1 bg-emerald-950/80 text-emerald-300 border border-emerald-800/80 px-2.5 py-0.5 rounded-full font-medium text-xs">
+          <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
             <CheckCircle2 size={12} /> Đã xác nhận
           </span>
         )
       case 'seated':
         return (
-          <span className="inline-flex items-center gap-1 bg-sky-950/80 text-sky-300 border border-sky-800/80 px-2.5 py-0.5 rounded-full font-medium text-xs">
+          <span className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
             <UserCheck size={12} /> Đã vào bàn
           </span>
         )
       case 'completed':
         return (
-          <span className="inline-flex items-center gap-1 bg-teal-950/80 text-teal-300 border border-teal-800/80 px-2.5 py-0.5 rounded-full font-medium text-xs">
+          <span className="inline-flex items-center gap-1 bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
             Hoàn tất
           </span>
         )
@@ -273,7 +345,7 @@ export const AdminReservationsPage: FC = () => {
         )
       case 'no_show':
         return (
-          <span className="inline-flex items-center gap-1 bg-purple-950/80 text-purple-300 border border-purple-800/80 px-2.5 py-0.5 rounded-full font-medium text-xs">
+          <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
             <AlertCircle size={12} /> Vắng mặt
           </span>
         )
@@ -293,38 +365,21 @@ export const AdminReservationsPage: FC = () => {
     }
   }
 
-  if (isLoading && reservations.length === 0) {
-    return <AdminLoading variant="block" label="Đang tải danh sách đặt bàn..." />
-  }
-
   return (
     <div className="space-y-6">
-      {/* Top Title & Quick Refresh */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2.5">
-            <Calendar className="text-amber-500" size={24} />
-            <span>Quản lý Đặt bàn (Reservations)</span>
-          </h1>
-          <p className="text-slate-500 text-xs mt-1">
-            Theo dõi yêu cầu đặt bàn, xếp chỗ, liên hệ xác nhận & kiểm soát trạng thái theo lượt
-          </p>
-        </div>
-
-        <button
-          onClick={triggerRefresh}
-          className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-xs font-medium transition-colors cursor-pointer"
-        >
-          <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
-          <span>Làm mới</span>
-        </button>
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2.5">
+          <Calendar className="text-amber-500" size={24} aria-hidden="true" />
+          <span>Quản lý Đặt bàn</span>
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">Lịch hẹn, khách đến và thông tin xếp bàn.</p>
       </div>
 
       {/* Filter Toolbar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           {/* Date Selector */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div className="flex min-h-11 items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3">
             <Calendar size={15} className="text-amber-500" />
             <label htmlFor="resv-date" className="text-xs text-slate-500 font-medium">
               Ngày:
@@ -334,7 +389,7 @@ export const AdminReservationsPage: FC = () => {
               type="date"
               value={date}
               onChange={(e) => handleDateChange(e.target.value)}
-              className="bg-transparent text-xs text-slate-800 focus:outline-none"
+              className="min-h-11 bg-transparent text-sm text-slate-800"
             />
           </div>
 
@@ -342,36 +397,36 @@ export const AdminReservationsPage: FC = () => {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => handleDateChange(getVietnamNow().isoDate)}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+              className="min-h-11 px-3 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
             >
               Hôm nay
             </button>
             <button
               onClick={() => {
-                const tm = new Date(Date.now() + 86400000)
-                handleDateChange(tm.toISOString().slice(0, 10))
+                handleDateChange(getVietnamNow(new Date(Date.now() + 86_400_000)).isoDate)
               }}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+              className="min-h-11 px-3 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
             >
               Ngày mai
             </button>
           </div>
 
           {/* Search Form */}
-          <form onSubmit={handleSearchSubmit} className="flex-1 min-w-[240px] flex items-center gap-2">
-            <div className="relative flex-1">
+          <form onSubmit={handleSearchSubmit} className="flex basis-full min-w-0 items-center gap-2 sm:basis-auto sm:flex-1">
+            <div className="relative min-w-0 flex-1">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
               <input
                 type="text"
-                placeholder="Tìm theo mã đặt bàn hoặc tên khách..."
+                aria-label="Tìm mã đặt bàn, tên khách hoặc số điện thoại"
+                placeholder="Mã đặt bàn, tên khách hoặc SĐT"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                onChange={(e) => setSearchDraft({ source: search, text: e.target.value })}
+                className="min-h-11 w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-sm text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
               />
             </div>
             <button
               type="submit"
-              className="px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors"
+              className="min-h-11 min-w-11 px-3 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors"
             >
               Tìm
             </button>
@@ -379,7 +434,7 @@ export const AdminReservationsPage: FC = () => {
         </div>
 
         {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 text-xs" role="group" aria-label="Lọc trạng thái đặt bàn">
           {(
             [
               { id: 'all', label: 'Tất cả' },
@@ -394,8 +449,9 @@ export const AdminReservationsPage: FC = () => {
           ).map((tab) => (
             <button
               key={tab.id}
+              aria-pressed={statusFilter === tab.id}
               onClick={() => handleStatusFilterChange(tab.id)}
-              className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-medium transition-all ${
+              className={`min-h-11 px-3 rounded-lg whitespace-nowrap font-medium transition-all ${
                 statusFilter === tab.id
                   ? 'bg-amber-500 text-stone-950 font-semibold shadow-xs'
                   : 'bg-slate-50 text-slate-500 hover:text-slate-700 hover:bg-slate-100'
@@ -409,132 +465,84 @@ export const AdminReservationsPage: FC = () => {
 
       {/* Error Notice */}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex flex-wrap items-center gap-2">
           <AlertCircle size={15} className="shrink-0" />
           <span>{error}</span>
+          <button type="button" onClick={triggerRefresh} className="elera-btn-secondary min-h-11">Thử lại</button>
         </div>
       )}
 
-      {/* Table of Reservations */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Mã đặt bàn</th>
-                <th className="px-4 py-3">Khách hàng</th>
-                <th className="px-4 py-3">Giờ hẹn</th>
-                <th className="px-4 py-3">Số khách</th>
-                <th className="px-4 py-3">Khu vực</th>
-                <th className="px-4 py-3">Liên hệ</th>
-                <th className="px-4 py-3">Trạng thái</th>
-                <th className="px-4 py-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-stone-500">
-                    <RefreshCw className="animate-spin inline-block mr-2" size={16} />
-                    Đang tải danh sách đặt bàn...
-                  </td>
-                </tr>
-              ) : reservations.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-stone-500">
-                    Không có đặt bàn nào phù hợp với bộ lọc hiện tại.
-                  </td>
-                </tr>
-              ) : (
-                reservations.map((resv) => (
-                  <tr
-                    key={resv.id}
-                    className="hover:bg-slate-100 transition-colors cursor-pointer"
-                    onClick={() => openDetail(resv.id)}
-                  >
-                    <td className="px-4 py-3 font-mono font-bold text-amber-600">
-                      {resv.code}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{resv.customer_name}</div>
-                      <div className="text-slate-500 font-mono text-[11px]">{resv.customer_phone}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-semibold text-slate-900">
-                        {formatVnDateTime(resv.starts_at)}
-                      </span>
-                      <span className="text-slate-500 block text-[11px]">
-                        kết thúc ~{formatVnDateTime(resv.ends_at)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                        <Users size={12} className="text-amber-600/80" />
-                        {resv.guest_count}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {resv.area_name_snapshot || 'Tùy chọn quán'}
-                    </td>
-                    <td className="px-4 py-3">
-                      {resv.contact_outcome ? (
-                        <span className="text-emerald-400 text-[11px] block max-w-[140px] truncate" title={resv.contact_outcome}>
-                          ✓ {resv.contact_outcome}
-                        </span>
-                      ) : (
-                        <span className="text-stone-500 text-[11px] italic">Chưa ghi nhận</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {getStatusBadge(resv.status)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          openDetail(resv.id)
-                        }}
-                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition-colors"
-                      >
-                        Chi tiết
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {isLoading && reservations.length === 0 ? (
+        <AdminLoading variant="block" label="Đang tải danh sách đặt bàn..." />
+      ) : reservations.length === 0 ? (
+        !error && <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Không có đặt bàn nào phù hợp.</p>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2" aria-label="Danh sách đặt bàn" aria-busy={isLoading}>
+          {reservations.map(resv => (
+            <li key={resv.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 break-words">
+                  <p className="text-sm font-semibold text-slate-900">{resv.customer_name}</p>
+                  <p className="mt-0.5 text-xs text-slate-600">{resv.customer_phone}</p>
+                </div>
+                {getStatusBadge(resv.status)}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <Clock size={15} aria-hidden="true" />
+                  {!date && <time dateTime={resv.starts_at}>{new Date(resv.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} ·</time>}
+                  {formatVnDateTime(resv.starts_at)} – {formatVnDateTime(resv.ends_at)}
+                </span>
+                <span className="inline-flex items-center gap-1.5"><Users size={15} aria-hidden="true" /> {resv.guest_count} khách</span>
+                <span className="break-words">{resv.area_name_snapshot || 'Quán xếp bàn'}</span>
+              </div>
+              {resv.contact_outcome && <p className="mt-2 line-clamp-2 break-words text-xs text-emerald-800">{resv.contact_outcome}</p>}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                <span className="break-all font-mono text-xs text-slate-600">{resv.code}</span>
+                <button type="button" aria-label={`Chi tiết ${resv.code}`} className="elera-btn-secondary min-h-11" onClick={() => openDetail(resv.id)}>
+                  Chi tiết
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextCursor && <button type="button" className="elera-btn-secondary min-h-11" onClick={() => void loadMore()} disabled={isLoading || isLoadingMore}>
+        {isLoadingMore ? 'Đang tải…' : 'Tải thêm đặt bàn'}
+      </button>}
 
-      {/* Reservation Detail Modal */}
-      {selectedId && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-6">
+      <Dialog isOpen={Boolean(selectedId)} onClose={closeDetail} title="Chi tiết đặt bàn" closeOnOverlayClick={false} className="!max-w-2xl max-h-[calc(100dvh-2rem)] !overflow-y-auto p-4 sm:p-6">
+        <div className="space-y-5">
             {/* Modal Header */}
-            <div className="flex items-start justify-between pb-4 border-b border-slate-200">
+            <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-200">
               <div>
-                <div className="flex items-center gap-3">
-                  <h3 className="text-xl font-bold text-slate-900 font-mono">
-                    {selectedResv?.code || 'Đang tải...'}
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="break-all text-lg font-bold text-slate-900 font-mono">
+                    {selectedResv?.code || (detailActionError ? 'Chi tiết đặt bàn' : 'Đang tải...')}
                   </h3>
                   {selectedResv && getStatusBadge(selectedResv.status)}
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Phiên bản: v{selectedResv?.version} · Tạo lúc:{' '}
-                  {selectedResv?.created_at ? new Date(selectedResv.created_at).toLocaleString('vi-VN') : ''}
-                </p>
+                {selectedResv && <p className="mt-1 text-xs text-slate-600">Nhận yêu cầu {new Date(selectedResv.created_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
               </div>
               <button
                 type="button"
                 onClick={closeDetail}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                aria-label="Đóng chi tiết đặt bàn"
+                disabled={isSubmittingAction}
+                className="size-11 shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
               >
                 <X size={16} />
               </button>
             </div>
 
+            {detailActionError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                <p>{detailActionError}</p>
+                {(!selectedResv || needsDetailReload) && <button type="button" className="elera-btn-secondary mt-2 min-h-11" onClick={() => setDetailRevision(value => value + 1)}>
+                  Tải lại chi tiết
+                </button>}
+              </div>
+            )}
             {isDetailLoading ? (
               <div className="py-12 text-center text-stone-500 text-sm">
                 <RefreshCw className="animate-spin inline-block mr-2" size={16} />
@@ -542,15 +550,8 @@ export const AdminReservationsPage: FC = () => {
               </div>
             ) : selectedResv ? (
               <div className="space-y-6">
-                {/* Feedback Alerts */}
-                {detailActionError && (
-                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
-                    <AlertCircle size={15} className="shrink-0" />
-                    <span>{detailActionError}</span>
-                  </div>
-                )}
                 {detailActionSuccess && (
-                  <div className="p-3.5 bg-emerald-950/70 border border-emerald-800 rounded-xl text-xs text-emerald-300 flex items-center gap-2">
+                  <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800 flex items-center gap-2">
                     <CheckCircle2 size={15} className="shrink-0" />
                     <span>{detailActionSuccess}</span>
                   </div>
@@ -563,12 +564,16 @@ export const AdminReservationsPage: FC = () => {
                     <strong className="text-slate-900 text-sm font-semibold block">
                       {selectedResv.customer_name}
                     </strong>
-                    <a
-                      href={`tel:${selectedResv.customer_phone}`}
-                      className="text-amber-500 hover:underline font-mono"
-                    >
-                      {selectedResv.customer_phone}
-                    </a>
+                    {sanitizePhoneHref(selectedResv.customer_phone) ? (
+                      <a
+                        href={sanitizePhoneHref(selectedResv.customer_phone)}
+                        className="text-amber-500 hover:underline font-mono"
+                      >
+                        {selectedResv.customer_phone}
+                      </a>
+                    ) : (
+                      <span className="text-amber-500 font-mono">{selectedResv.customer_phone}</span>
+                    )}
                   </div>
 
                   <div>
@@ -577,7 +582,7 @@ export const AdminReservationsPage: FC = () => {
                       {formatVnDateTime(selectedResv.starts_at)}
                     </strong>
                     <span className="text-slate-500 text-[11px]">
-                      {new Date(selectedResv.starts_at).toLocaleDateString('vi-VN')}
+                      {new Date(selectedResv.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                     </span>
                   </div>
 
@@ -615,9 +620,9 @@ export const AdminReservationsPage: FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
+                        disabled={actionsDisabled}
                         onClick={() => handleTransition('confirmed')}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 size={14} />
                         <span>Xác nhận đặt bàn</span>
@@ -625,9 +630,9 @@ export const AdminReservationsPage: FC = () => {
 
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
+                        disabled={actionsDisabled}
                         onClick={() => setShowRejectInput(!showRejectInput)}
-                        className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <XCircle size={14} />
                         <span>Từ chối</span>
@@ -635,29 +640,31 @@ export const AdminReservationsPage: FC = () => {
 
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
-                        onClick={() => handleTransition('cancelled', 'Quán hủy theo yêu cầu')}
-                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
+                        disabled={actionsDisabled}
+                        onClick={() => setConfirmTransition({ status: 'cancelled', reason: 'Quán hủy theo yêu cầu' })}
+                        className="min-h-11 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
                       >
-                        Hủy
+                        Hủy bàn
                       </button>
                     </div>
                   )}
 
                   {showRejectInput && selectedResv.status === 'pending' && (
-                    <div className="pt-2 flex items-center gap-2">
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                       <input
                         type="text"
+                        aria-label="Lý do từ chối"
+                        maxLength={500}
                         placeholder="Nhập lý do từ chối (hết bàn, sự cố...)"
                         value={rejectionReason}
                         onChange={(e) => setRejectionReason(e.target.value)}
-                        className="flex-1 bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none"
+                        className="min-h-11 min-w-0 bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none"
                       />
                       <button
                         type="button"
-                        disabled={isSubmittingAction || !rejectionReason.trim()}
-                        onClick={() => handleTransition('rejected', rejectionReason)}
-                        className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                        disabled={actionsDisabled || !rejectionReason.trim()}
+                        onClick={() => handleTransition('rejected', rejectionReason.trim())}
+                        className="min-h-11 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer"
                       >
                         Xác nhận từ chối
                       </button>
@@ -668,9 +675,9 @@ export const AdminReservationsPage: FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
+                        disabled={actionsDisabled}
                         onClick={() => handleTransition('seated')}
-                        className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <UserCheck size={14} />
                         <span>Khách đã đến (Vào bàn)</span>
@@ -678,19 +685,19 @@ export const AdminReservationsPage: FC = () => {
 
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
-                        onClick={() => handleTransition('no_show', 'Quá giờ ân hạn không đến')}
-                        className="px-4 py-2 rounded-xl bg-purple-900/60 hover:bg-purple-800/80 text-purple-200 font-semibold text-xs border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        disabled={actionsDisabled}
+                        onClick={() => setConfirmTransition({ status: 'no_show', reason: 'Quá giờ ân hạn không đến' })}
+                        className="min-h-11 px-4 py-2 rounded-xl bg-purple-900/60 hover:bg-purple-800/80 text-purple-200 font-semibold text-xs border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <AlertCircle size={14} />
-                        <span>Báo vắng mặt (No-show)</span>
+                        <span>Báo vắng mặt</span>
                       </button>
 
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
-                        onClick={() => handleTransition('cancelled', 'Khách báo hủy bàn')}
-                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
+                        disabled={actionsDisabled}
+                        onClick={() => setConfirmTransition({ status: 'cancelled', reason: 'Khách báo hủy bàn' })}
+                        className="min-h-11 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
                       >
                         Hủy bàn
                       </button>
@@ -701,13 +708,25 @@ export const AdminReservationsPage: FC = () => {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={isSubmittingAction}
+                        disabled={actionsDisabled}
                         onClick={() => handleTransition('completed')}
-                        className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 size={14} />
                         <span>Hoàn tất bữa ăn</span>
                       </button>
+                    </div>
+                  )}
+
+                  {confirmTransition && (
+                    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                      <p>{confirmTransition.status === 'cancelled' ? 'Xác nhận hủy lượt đặt bàn này?' : 'Xác nhận khách không đến?'}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="elera-btn-primary min-h-11" disabled={actionsDisabled} onClick={() => void handleTransition(confirmTransition.status, confirmTransition.reason)}>
+                          {confirmTransition.status === 'cancelled' ? 'Xác nhận hủy bàn' : 'Xác nhận vắng mặt'}
+                        </button>
+                        <button type="button" className="elera-btn-secondary min-h-11" disabled={isSubmittingAction} onClick={() => setConfirmTransition(null)}>Quay lại</button>
+                      </div>
                     </div>
                   )}
 
@@ -723,30 +742,32 @@ export const AdminReservationsPage: FC = () => {
                   onSubmit={handleSaveContact}
                   className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5"
                 >
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <label htmlFor="reservation-contact" className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                       <PhoneCall size={13} className="text-amber-500" />
                       <span>Ghi nhận liên hệ khách hàng</span>
                     </label>
                     {selectedResv.contacted_at && (
                       <span className="text-[11px] text-stone-500">
-                        Lần gọi gần nhất: {new Date(selectedResv.contacted_at).toLocaleTimeString('vi-VN')}
+                        Lần gọi gần nhất: {new Date(selectedResv.contacted_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <input
                       type="text"
+                      id="reservation-contact"
+                      maxLength={500}
                       placeholder="Ví dụ: Đã gọi xác nhận 6 người lớn, chuẩn bị hoa..."
                       value={contactOutcomeInput}
                       onChange={(e) => setContactOutcomeInput(e.target.value)}
-                      className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                      className="min-h-11 min-w-0 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
                     />
                     <button
                       type="submit"
-                      disabled={isSubmittingAction || !contactOutcomeInput.trim()}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                      disabled={actionsDisabled || !contactOutcomeInput.trim()}
+                      className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       Lưu liên hệ
                     </button>
@@ -758,23 +779,25 @@ export const AdminReservationsPage: FC = () => {
                   onSubmit={handleSaveNote}
                   className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5"
                 >
-                  <label className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <label htmlFor="reservation-note" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Edit3 size={13} className="text-amber-500" />
-                    <span>Ghi chú nội bộ quán (Bàn xếp, yêu cầu nhân viên)</span>
+                    <span>Ghi chú nội bộ</span>
                   </label>
 
-                  <div className="flex items-center gap-2">
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <input
                       type="text"
+                      id="reservation-note"
+                      maxLength={2000}
                       placeholder="Ví dụ: Xếp bàn số 4 khu sảnh trệt gần hồ cá..."
                       value={internalNoteInput}
                       onChange={(e) => setInternalNoteInput(e.target.value)}
-                      className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                      className="min-h-11 min-w-0 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
                     />
                     <button
                       type="submit"
-                      disabled={isSubmittingAction}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                      disabled={actionsDisabled}
+                      className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       Lưu ghi chú
                     </button>
@@ -782,9 +805,8 @@ export const AdminReservationsPage: FC = () => {
                 </form>
               </div>
             ) : null}
-          </div>
         </div>
-      )}
+      </Dialog>
     </div>
   )
 }

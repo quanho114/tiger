@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import { ConciergeV2SessionRecordSchema, type ConciergeV2SessionReference } from '../contracts/concierge-v2.ts'
-import { sha256 } from '../crypto.ts'
+import { sha256, timingSafeEqualString } from '../crypto.ts'
 import { ConciergeRuntimeError } from './runtime.ts'
 
 function opaque(prefix: string): string {
@@ -20,7 +20,7 @@ export async function prepareGuestClaim(pool: pg.Pool, reference: ConciergeV2Ses
     const record = parsed.success ? parsed.data : null
     const now = Date.now()
     if (!record || record.actor.authenticated_user_id || Date.parse(record.idle_expires_at) <= now ||
-        Date.parse(record.absolute_expires_at) <= now || record.capability_hash !== sha256(reference.session_capability)) {
+        Date.parse(record.absolute_expires_at) <= now || !timingSafeEqualString(record.capability_hash, sha256(reference.session_capability))) {
       throw new ConciergeRuntimeError({ code: 'OWNERSHIP_MISMATCH', message: 'Phiên khách không còn hợp lệ.' })
     }
     const ticket = opaque('cct_')

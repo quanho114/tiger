@@ -31,6 +31,7 @@ import {
 import { toLegacyMenuItem, type MenuItem } from '@/features/catalog/legacyMenuItem';
 import { DishImage } from '@/features/catalog/components/DishImage';
 import { normalizeVietnamese } from '@/shared/lib/normalizeVietnamese';
+import { useMouseDragScroll } from '@/shared/hooks/useMouseDragScroll';
 import { useCatalog, CatalogContext } from '@/features/catalog';
 import { useCart } from '@/features/cart';
 import { useTableSession, type TableSession } from '@/features/table-session';
@@ -47,7 +48,7 @@ type OrderMode = 'dine-in' | 'delivery' | 'takeaway';
 
 const orderModeOptions = [
   { value: 'dine-in', label: 'Tại quán', icon: Utensils },
-  { value: 'delivery', label: 'Giao tận nơi', icon: Bike },
+  { value: 'delivery', label: 'Giao hàng', icon: Bike },
   { value: 'takeaway', label: 'Mang đi', icon: ShoppingBag },
 ] as const;
 
@@ -61,9 +62,9 @@ function featuredPrice(dish: MenuItem): string {
   if (dish.pricing_mode === 'market') return 'Theo thời giá';
   if (dish.pricing_mode === 'unknown') return 'Liên hệ';
   if (dish.pricing_mode === 'range') {
-    return `${(dish.price_min ?? dish.price).toLocaleString('vi-VN')} – ${(dish.price_max ?? dish.price).toLocaleString('vi-VN')} đ`;
+    return `${(dish.price_min ?? dish.price).toLocaleString('vi-VN')} – ${(dish.price_max ?? dish.price).toLocaleString('vi-VN')}\u00a0đ`;
   }
-  return `${dish.price.toLocaleString('vi-VN')} đ`;
+  return `${dish.price.toLocaleString('vi-VN')}\u00a0đ`;
 }
 
 interface MenuDishCardProps {
@@ -89,6 +90,19 @@ const MenuDishCard = memo(function MenuDishCard({
   return (
     <article
       data-dish-id={dish.id}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('button')) return;
+        onSelect(dish);
+      }}
+      onKeyDown={(event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && !(event.target as HTMLElement).closest('button')) {
+          event.preventDefault();
+          onSelect(dish);
+        }
+      }}
+      tabIndex={0}
+      role="button"
+      aria-label={`Xem thông tin ${dish.name}`}
       className={`[content-visibility:auto] [contain-intrinsic-size:auto_113px] sm:[contain-intrinsic-size:auto_400px] group flex flex-row sm:flex-col bg-transparent sm:bg-white rounded-none sm:rounded-[18px] border-0 border-b border-[#234386]/10 sm:border sm:border-[#d2b68c]/30 py-2.5 sm:p-3 gap-2.5 sm:gap-0 transition-colors duration-200 ${
         isAvailable
           ? 'sm:hover:shadow-md'
@@ -506,6 +520,8 @@ export const MenuPage: FC = () => {
   const [activeCategory, setActiveCategory] = useState('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hasSwipedHighlights, setHasSwipedHighlights] = useState(false);
+  const categoryDrag = useMouseDragScroll<HTMLDivElement>();
+  const highlightDrag = useMouseDragScroll<HTMLDivElement>();
   const { favorites, pending: favoritePending, ready: favoritesReady, notice: favoriteNotice, dismiss: dismissFavoriteNotice, retry: retryFavorites, toggle: toggleMenuFavorite } = useMenuFavorites(role, user?.id);
   const [selectedDishDetail, setSelectedDishDetail] = useState<MenuItem | null>(null);
   useEffect(() => {
@@ -525,7 +541,7 @@ export const MenuPage: FC = () => {
   const scrollCategories = (direction: 'left' | 'right') => {
     const rail = categoryScrollRef.current;
     if (!rail) return;
-    rail.scrollBy({ left: direction === 'left' ? -rail.clientWidth : rail.clientWidth, behavior: 'instant' });
+    rail.scrollBy({ left: direction === 'left' ? -rail.clientWidth * 0.72 : rail.clientWidth * 0.72, behavior: 'smooth' });
   };
 
   const categoryMap = useMemo(() => {
@@ -560,6 +576,27 @@ export const MenuPage: FC = () => {
     if (remaining.length > 0) sections.push({ id: 'uncategorized', name: 'Món khác', dishes: remaining });
     return sections;
   }, [catalogCategories, filteredDishes]);
+
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  useEffect(() => {
+    const rail = categoryScrollRef.current;
+    if (!rail) return;
+
+    const updateArrows = () => {
+      setCanScrollLeft(rail.scrollLeft > 1);
+      setCanScrollRight(rail.scrollWidth - rail.clientWidth - rail.scrollLeft > 2);
+    };
+    updateArrows();
+    rail.addEventListener('scroll', updateArrows);
+    const observer = new ResizeObserver(updateArrows);
+    observer.observe(rail);
+    for (const tab of Array.from(rail.children)) observer.observe(tab);
+    return () => {
+      rail.removeEventListener('scroll', updateArrows);
+      observer.disconnect();
+    };
+  }, [menuSections]);
 
   const currentCategory = menuSections.some(section => section.id === activeCategory)
     ? activeCategory
@@ -667,7 +704,7 @@ export const MenuPage: FC = () => {
               <button type="button" onClick={() => { setQrError(null); setIsQrDialogOpen(true); }}
                 className="flex min-h-11 min-w-0 items-center gap-2 text-left hover:text-burnt-orange focus-visible:outline-2 focus-visible:outline-deep-indigo">
                 <QrCode size={16} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{session ? session.tableName : 'Chưa chọn bàn'}</span>
+                <span className="truncate">{session ? `Đang chọn ${session.tableName}` : 'Chưa chọn bàn'}</span>
                 <span className="shrink-0 font-semibold underline underline-offset-4">{session ? 'Đổi bàn' : 'Quét QR bàn'}</span>
               </button>
               {session ? (
@@ -680,14 +717,14 @@ export const MenuPage: FC = () => {
             <>
               <button type="button" onClick={openAddressDialog} className="flex min-h-11 min-w-0 items-center gap-2 text-left hover:text-burnt-orange">
                 <MapPin size={16} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{cartContext.mode === 'delivery' && cartContext.address ? cartContext.address : 'Nhập địa chỉ giao'}</span>
+                <span className="truncate">{cartContext.mode === 'delivery' && cartContext.address ? cartContext.address : 'Chưa có địa chỉ giao'}</span>
                 <ChevronRight size={14} className="shrink-0" aria-hidden="true" />
               </button>
               <button type="button" onClick={() => setCartOpen(true)} className="min-h-11 shrink-0 font-semibold hover:text-burnt-orange">Xem giỏ hàng</button>
             </>
           ) : (
             <>
-              <span className="flex min-w-0 items-center gap-2"><ShoppingBag size={16} className="shrink-0" aria-hidden="true" />Nhận món tại Tiger 345</span>
+              <span className="flex min-w-0 items-center gap-2"><ShoppingBag size={16} className="shrink-0" aria-hidden="true" />Nhận món tại chi nhánh Tiger 345</span>
               <button type="button" onClick={() => setCartOpen(true)} className="min-h-11 shrink-0 font-semibold hover:text-burnt-orange">Xem giỏ hàng</button>
             </>
           )}
@@ -715,63 +752,68 @@ export const MenuPage: FC = () => {
           <nav ref={categoryNavRef} aria-label="Danh mục món ăn"
             className="sticky top-14 z-30 -mx-4 mb-2 border-b border-warm-sand/40 bg-cream-paper px-4 sm:-mx-6 sm:px-6 md:top-20 md:mb-4 lg:-mx-10 lg:px-10">
             <div className="flex items-center gap-2">
-              <div ref={categoryScrollRef} className="flex min-w-0 flex-1 gap-6 overflow-x-auto overscroll-x-contain scrollbar-none">
+              <div ref={categoryScrollRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain [scroll-behavior:smooth] [scroll-snap-type:x_proximity] [touch-action:pan-x] scrollbar-none" {...categoryDrag}>
                 {menuSections.map(section => (
                   <button key={section.id} type="button" ref={element => { categoryButtonRefs.current[section.id] = element; }}
                     onClick={() => navigateToCategory(section.id)}
                     aria-current={currentCategory === section.id ? 'location' : undefined}
                     aria-controls={`menu-section-${section.id}`}
-                    className={`min-h-12 shrink-0 whitespace-nowrap border-b-2 py-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-deep-indigo ${
-                      currentCategory === section.id ? 'border-burnt-orange text-deep-indigo' : 'border-transparent text-ink-black/55 hover:text-deep-indigo'
+                    className={`my-1.5 flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-deep-indigo ${
+                      currentCategory === section.id ? 'border-[#c7a66a] bg-[#234386] text-[#fffaf1] shadow-[0_2px_8px_rgba(35,67,134,.18),inset_0_0_0_1px_rgba(255,255,255,.12)]' : 'border-transparent text-ink-black/55 hover:border-[#d7c39b] hover:bg-[#fffdf8] hover:text-deep-indigo'
                     }`}>
                     {section.name}
+                    <span className={`text-[10px] font-medium tabular-nums ${currentCategory === section.id ? 'text-[#e8c985]' : 'text-ink-black/40'}`}>{section.dishes.length}</span>
                   </button>
                 ))}
               </div>
-              <div className="hidden shrink-0 items-center lg:flex">
+              {canScrollLeft && (
                 <button type="button" onClick={() => scrollCategories('left')} aria-label="Cuộn danh mục sang trái"
-                  className="flex size-11 items-center justify-center rounded-full text-deep-indigo hover:bg-deep-indigo/5 focus-visible:outline-2 focus-visible:outline-deep-indigo"><ChevronLeft size={18} /></button>
-                <button type="button" onClick={() => scrollCategories('right')} aria-label="Cuộn danh mục sang phải"
-                  className="flex size-11 items-center justify-center rounded-full text-deep-indigo hover:bg-deep-indigo/5 focus-visible:outline-2 focus-visible:outline-deep-indigo"><ChevronRight size={18} /></button>
-              </div>
+                  className="absolute left-0 top-0 z-10 flex h-12 w-11 items-center justify-center bg-gradient-to-r from-cream-paper via-cream-paper/95 to-transparent text-deep-indigo lg:w-12">
+                  <ChevronLeft size={17} />
+                </button>
+              )}
+              {canScrollRight && (
+                <div className="pointer-events-none absolute right-0 top-0 flex h-12 items-center bg-gradient-to-l from-cream-paper via-cream-paper/95 to-transparent pl-5">
+                  <button type="button" onClick={() => scrollCategories('right')} aria-label="Cuộn danh mục sang phải"
+                    className="pointer-events-auto flex size-9 items-center justify-center rounded-full bg-white text-deep-indigo shadow-sm hover:bg-deep-indigo/5 focus-visible:outline-2 focus-visible:outline-deep-indigo"><ChevronRight size={17} /></button>
+                </div>
+              )}
             </div>
           </nav>
         )}
 
         {!searchQuery.trim() && highlightedMenu.items.length > 0 && (
-          <section aria-label={highlightedMenu.title} className="relative isolate -mx-4 mb-5 overflow-hidden bg-[#e8eee4] pb-5 pt-5 sm:hidden">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[185px] bg-[url('/images/menu/mountain-mist.svg')] bg-cover bg-bottom bg-no-repeat" />
-            <div aria-hidden="true" className="pointer-events-none absolute -right-5 -top-3 -z-10 h-[150px] w-[200px] bg-[url('/images/menu/bamboo-corner.svg')] bg-contain bg-no-repeat opacity-65" />
-            <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 -left-12 -z-10 h-[150px] w-[200px] rotate-180 bg-[url('/images/menu/bamboo-corner.svg')] bg-contain bg-no-repeat opacity-35" />
-            <div className="mb-2.5 flex items-center justify-between gap-3 px-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="font-['Noto_Serif',serif] text-lg sm:text-xl font-bold tracking-tight text-[#294936]">{highlightedMenu.title}</h2>
-              </div>
-              {!hasSwipedHighlights && (<span className="flex items-center gap-1 text-[11px] font-medium text-[#98451f]">Vuốt xem <ArrowRight size={13} aria-hidden="true" /></span>)}
+          <section aria-label={highlightedMenu.title} className="relative -mx-4 mb-3 border-b border-warm-sand/35 bg-[#fffaf1] px-4 pb-4 pt-3 sm:hidden">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="font-heading text-[22px] leading-7 font-bold tracking-tight text-deep-indigo">{highlightedMenu.title}</h2>
             </div>
-            <div className="flex snap-x snap-proximity scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 scrollbar-none"
+            <div className="relative">
+            <div aria-label="Món bán chạy, vuốt để xem thêm" role="region" className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 py-1.5 [touch-action:pan-x] scroll-smooth scrollbar-none"
+              {...highlightDrag}
               onScroll={event => {
                 if (!hasSwipedHighlights && event.currentTarget.scrollLeft > 8) setHasSwipedHighlights(true);
               }}>
               {highlightedMenu.items.map((dish) => (
                 <button key={dish.id} type="button" onClick={() => setSelectedDishDetail(dish)}
-                  data-bestseller={dish.isBestseller || undefined}
-                  className="menu-featured-card w-[156px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#b7c4b0] bg-[#fffdf9] text-left shadow-[0_3px_8px_rgba(35,63,43,0.10)] transition-colors hover:border-[#ed7328] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#294936]">
-                  <div className="relative aspect-[4/3] overflow-hidden bg-[#234386]/5">
+                  className="group/featured-dish flex w-[168px] shrink-0 snap-start flex-col rounded-2xl border border-[#d2b68c]/35 bg-white p-2 text-left shadow-[0_4px_14px_rgba(81,48,25,.06)] transition-transform active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep-indigo">
+                  <div className="aspect-[1.12] w-full overflow-hidden rounded-xl bg-deep-indigo/5">
                     <DishImage dish={dish} categoryName={categoryMap.get(dish.category)} isAvailable />
-                    {dish.isBestseller && (
-                      <span className="menu-bestseller-label absolute left-2 top-2 overflow-hidden rounded-full px-2.5 py-1 text-[10px] font-bold leading-4 tracking-wide">
-                        Bán chạy
-                      </span>
-                    )}
                   </div>
-                  <span className="block p-2.5">
-                    <span className="block min-h-10 text-[13px] font-semibold leading-5 text-[#234386] line-clamp-2">{dish.name}</span>
-                    <span className="mt-1.5 block text-[11px] font-semibold leading-4 text-[#b44d12]">{featuredPrice(dish)}</span>
-                    <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#746c62]">Xem món <ChevronRight size={12} aria-hidden="true" /></span>
+                  <span className="flex w-full flex-1 flex-col px-0.5 pt-2">
+                    <span className="line-clamp-2 text-[13px] font-bold leading-5 text-deep-indigo transition-colors duration-150 group-hover/featured-dish:text-[#a44517] motion-reduce:transition-none">{dish.name}</span>
+                    <span className="mt-auto flex items-center justify-between gap-1.5 pt-1">
+                      <span className="min-w-0 text-xs font-semibold leading-4 text-[#a44517]">{featuredPrice(dish)}</span>
+                      <ChevronRight size={15} className="shrink-0 text-deep-indigo/70" aria-hidden="true" />
+                    </span>
                   </span>
                 </button>
               ))}
+            </div>
+            {!hasSwipedHighlights && highlightedMenu.items.length > 2 && (
+              <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 flex h-full w-14 items-center justify-end bg-gradient-to-l from-[#fffaf1] via-[#fffaf1]/85 to-transparent pr-0.5">
+                <span className="flex size-8 items-center justify-center rounded-full bg-white text-[#8b4a2a] shadow-md"><ChevronRight size={18} /></span>
+              </div>
+            )}
             </div>
           </section>
         )}

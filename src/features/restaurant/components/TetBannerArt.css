@@ -1,0 +1,152 @@
+.tet-banner-art {
+  --tet-px: 0;
+  --tet-py: 0;
+  background: radial-gradient(ellipse at 54% 48%, rgba(188, 40, 54, 0.48) 0%, rgba(122, 18, 30, 0.24) 48%, transparent 76%);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tet-scene-canvas,
+.tet-scene-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.tet-scene-canvas--back {
+  z-index: 1;
+}
+
+.tet-scene-svg {
+  z-index: 2;
+}
+
+.tet-scene-canvas--front {
+  z-index: 3;
+}
+
+.tet-svg-subyear {
+  fill: #f9e3ad;
+  font-family: 'Tiger Home Body', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+}
+
+/* Multi-depth mouse parallax across real scene layers */
+.tet-layer-rings,
+.tet-layer-year,
+.tet-layer-lanterns,
+.tet-layer-mascot,
+.tet-layer-branches {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tet-layer-rings {
+  transform: translate(calc(var(--tet-px) * -4px), calc(var(--tet-py) * -4px));
+}
+
+.tet-layer-year {
+  transform: translate(calc(var(--tet-px) * -8px), calc(var(--tet-py) * -7px));
+}
+
+.tet-layer-lanterns {
+  transform: translate(calc(var(--tet-px) * -14px), calc(var(--tet-py) * -9px));
+}
+
+.tet-layer-mascot {
+  transform: translate(calc(var(--tet-px) * -12px), calc(var(--tet-py) * -10px));
+}
+
+.tet-layer-branches {
+  transform: translate(calc(var(--tet-px) * -20px), calc(var(--tet-py) * -13px));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Pendulum swinging 3D Hội An lanterns around top anchor (0, 0) */
+  .tet-svg-lantern {
+    transform-origin: 0px 0px;
+  }
+
+  .tet-svg-lantern--left {
+    animation: tet-lantern-pendulum 4.2s ease-in-out infinite;
+  }
+
+  .tet-svg-lantern--right {
+    animation: tet-lantern-pendulum-rev 4.7s -1.4s ease-in-out infinite;
+  }
+
+  /* Gently breezing 3D hoa đào & hoa mai branches anchored at their corner edges */
+  .tet-branch-sway--tl {
+    transform-origin: 0px 100px;
+    animation: tet-branch-breeze-left 5.6s ease-in-out infinite;
+  }
+
+  .tet-branch-sway--tr {
+    transform-origin: 600px 110px;
+    animation: tet-branch-breeze-right 6.1s -1.6s ease-in-out infinite;
+  }
+
+  .tet-branch-sway--bl {
+    transform-origin: 0px 710px;
+    animation: tet-branch-breeze-left 6.4s -2.4s ease-in-out infinite;
+  }
+
+  .tet-branch-sway--br {
+    transform-origin: 600px 710px;
+    animation: tet-branch-breeze-right 5.9s -0.9s ease-in-out infinite;
+  }
+
+  /* Cheerful gentle float for the 3D baby sheep on its auspicious cloud */
+  .tet-mascot-float {
+    transform-origin: 300px 500px;
+    animation: tet-mascot-bob 4.4s ease-in-out infinite;
+  }
+
+  /* Subtle luxury starlight glints on 2027 gold bevels */
+  .tet-year-glint {
+    transform-origin: 0px 0px;
+  }
+
+  .tet-year-glint--1 {
+    animation: tet-glint-twinkle 4.2s ease-in-out infinite;
+  }
+
+  .tet-year-glint--2 {
+    animation: tet-glint-twinkle 5.1s -2.1s ease-in-out infinite;
+  }
+}
+
+@keyframes tet-lantern-pendulum {
+  0%, 100% { transform: rotate(-3.6deg); }
+  50% { transform: rotate(3.6deg); }
+}
+
+@keyframes tet-lantern-pendulum-rev {
+  0%, 100% { transform: rotate(3.4deg); }
+  50% { transform: rotate(-3.4deg); }
+}
+
+@keyframes tet-branch-breeze-left {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2.1deg); }
+}
+
+@keyframes tet-branch-breeze-right {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.1deg); }
+}
+
+@keyframes tet-mascot-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes tet-glint-twinkle {
+  0%, 100% { transform: scale(0.35) rotate(0deg); opacity: 0.22; }
+  45% { transform: scale(1.08) rotate(22deg); opacity: 0.96; }
+  65% { transform: scale(0.6) rotate(35deg); opacity: 0.45; }
+}

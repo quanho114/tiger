@@ -1,11 +1,489 @@
+@import './components/HomeFonts.css';
+
+:root {
+  --tet-paper: #fbf9f6;
+  --tet-ink: #741c25;
+  --tet-wine: #591019;
+  --tet-gold: #f8d691;
+}
+
+.tet-banner {
+  display: grid;
+  align-items: center;
+  min-height: calc(100svh - 4rem - env(safe-area-inset-bottom));
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  padding: 68px 16px 84px;
+  color: var(--tet-ink);
+  background: var(--tet-paper);
+  font-family: 'Tiger Home Body', sans-serif;
+  text-align: center;
+}
+
+.tet-banner-layout {
+  display: grid;
+  grid-template-areas: "heading" "art" "copy";
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: clamp(12px, 2.4svh, 28px);
+  width: 100%;
+  max-width: 1180px;
+  margin: auto;
+}
+
+.tet-banner::before,
+.tet-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: min(21vw, 240px);
+  aspect-ratio: 180 / 84;
+  background: url('/images/hero/tet-cloud.svg') left center / contain no-repeat;
+  opacity: .23;
+  pointer-events: none;
+}
+.tet-banner::before { left: -4%; top: max(88px, 13%); }
+.tet-banner::after { right: -6%; top: 29%; transform: scaleX(-1); }
+
+.tet-banner-heading { grid-area: heading; position: relative; width: 100%; }
+.tet-petals { position: absolute; inset: 0; pointer-events: none; }
+.tet-petals i {
+  position: absolute;
+  width: clamp(12px, 3.8vw, 22px);
+  aspect-ratio: 22 / 16;
+  background: url('/images/hero/tet-petal.svg') center / contain no-repeat;
+}
+.tet-petals i:first-child { top: 72%; left: 7%; rotate: -35deg; }
+.tet-petals i:nth-child(2) { top: 7%; right: 10%; rotate: 65deg; scale: .8; }
+.tet-petals i:last-child { top: 125%; right: 15%; rotate: 145deg; }
+
+.tet-banner-year {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: clamp(12px, 3.3vw, 16px);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  color: #a25a00;
+}
+
+.tet-banner-year::before,
+.tet-banner-year::after {
+  content: "";
+  width: clamp(34px, 10vw, 54px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ca8b2c);
+}
+
+.tet-banner-year::after { transform: scaleX(-1); }
+
+.tet-banner h1 {
+  margin-top: 9px;
+  font: 700 clamp(40px, 12.7vw, 82px)/1.14 'Tiger Home Brand', Georgia, serif;
+  letter-spacing: -.045em;
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (forced-colors: none) {
+    .tet-banner-year span {
+      background: linear-gradient(110deg, transparent 43%, #f5ae23 50%, transparent 57%)
+        100% 0 / 260% 100% no-repeat, linear-gradient(#8c4800, #ad6500 45%, #914500);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .tet-banner-greeting {
+      background: linear-gradient(165deg, #b53125 12%, #791c26 83%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+  }
+}
+
+.tet-banner-signature {
+  display: block;
+  color: #95501e;
+  font: 600 .78em/1.2 'Tiger Home Script', cursive;
+  letter-spacing: 0;
+}
+
+.tet-banner-art {
+  grid-area: art;
+  width: min(100%, 44svh, 680px);
+}
+
+.tet-banner-scene {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tet-banner-copy {
+  grid-area: copy;
+  width: 100%;
+  min-width: 0;
+}
+.tet-banner-invitation {
+  color: #6c3928;
+  font-size: clamp(14px, 3.65vw, 18px);
+  letter-spacing: .015em;
+  line-height: 1.5;
+}
+
+.tet-banner-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin-top: clamp(10px, 2svh, 22px);
+}
+
+.tet-banner-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  font-size: clamp(13px, 3.6vw, 16px);
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tet-banner-actions .tet-banner-menu {
+  min-height: clamp(48px, 6.2svh, 56px);
+  padding-inline: clamp(28px, 8vw, 46px);
+  border-radius: 999px;
+  background: var(--tet-ink);
+  color: #fff7ea;
+  box-shadow: inset 0 0 0 1px #56151b, inset 0 0 0 3px var(--tet-ink), inset 0 0 0 4px #edbc704d, 0 6px 14px -7px #7e201b70;
+}
+
+.tet-banner-menu svg { color: var(--tet-gold); }
+.tet-banner-menu:active {
+  background: var(--tet-wine);
+  box-shadow: 0 2px 6px -3px #7e201b52;
+}
+
+/* Invitation Ticket Card for booking */
+.tet-banner-actions .tet-banner-book {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: min(100%, 344px);
+  max-width: 100%;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1px solid #dcba84;
+  background: linear-gradient(180deg, #fffdf8 0%, #fff6e6 100%);
+  color: var(--tet-ink);
+  text-align: left;
+  box-shadow:
+    inset 0 0 0 3px #fffaf0,
+    inset 0 0 0 4px #ca8b2c40,
+    0 8px 18px -12px #741c2548;
+}
+
+.tet-banner-book::before,
+.tet-banner-book::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--tet-paper);
+  border: 1px solid #dcba84;
+  pointer-events: none;
+}
+.tet-banner-book::before { left: -6px; clip-path: inset(0 0 0 50%); }
+.tet-banner-book::after { right: -6px; clip-path: inset(0 50% 0 0); }
+
+.tet-banner-book-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #7f1e28, #5c121a);
+  color: var(--tet-gold);
+  box-shadow: inset 0 1px 0 #f8d69159;
+}
+
+.tet-banner-book-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.tet-banner-book-title {
+  color: var(--tet-ink);
+  font-size: clamp(13.5px, 3.6vw, 15px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+}
+
+.tet-banner-book-sub {
+  color: #825233;
+  font-size: clamp(11px, 2.9vw, 12px);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tet-banner-book-arrow {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #741c2514;
+  color: var(--tet-ink);
+  transition: transform 160ms ease-out, background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.tet-banner-book:active {
+  background: linear-gradient(180deg, #fff8eb 0%, #f9e7ca 100%);
+  border-color: #c5964f;
+}
+.tet-banner-book:active .tet-banner-book-arrow {
+  background: var(--tet-ink);
+  color: var(--tet-gold);
+}
+
+@media (hover: hover) {
+  .tet-banner-actions .tet-banner-book:hover {
+    border-color: #c5964f;
+    box-shadow:
+      inset 0 0 0 3px #fffaf0,
+      inset 0 0 0 4px #ca8b2c66,
+      0 12px 24px -12px #741c2559;
+    transform: translateY(-1px);
+  }
+  .tet-banner-book:hover .tet-banner-book-arrow {
+    background: var(--tet-ink);
+    color: var(--tet-gold);
+    transform: translateX(2px);
+  }
+}
+
+.tet-banner-actions a:focus-visible { outline: 2px solid var(--tet-ink); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-tet-home="preparing"]) .tet-banner h1 { animation: tet-title-enter .56s ease-out both; }
+  :where(html:not([data-tet-home="preparing"])) .tet-petals i { animation: tet-petal-drift 3.6s ease-in-out both; }
+  .tet-petals i:nth-child(2) { animation-delay: .25s; }
+  .tet-petals i:last-child { animation-delay: .55s; }
+  @keyframes tet-title-enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes tet-petal-drift {
+    from { opacity: 0; translate: -6px -23px; transform: rotate(-40deg); }
+    45% { opacity: 1; translate: 8px -12px; transform: rotate(15deg); }
+    to { opacity: .85; translate: 0 0; transform: rotate(0deg); }
+  }
+
+  html[data-tet-home="ready"] .tet-banner-year span {
+    animation: tet-year-gleam 1.25s ease-in-out 350ms;
+  }
+
+  @keyframes tet-year-gleam {
+    from { background-position: 100% 0, center; }
+    to { background-position: 0 0, center; }
+  }
+
+  html[data-tet-startup="closing"] .tet-banner-layout {
+    animation: tet-banner-reveal var(--tet-reveal-duration) ease-out both;
+  }
+
+  @keyframes tet-banner-reveal {
+    from { transform: translateY(8px); }
+    to { transform: translateY(0); }
+  }
+
+  .tet-banner-actions a {
+    transition: transform 160ms ease-out, box-shadow 160ms ease-out, background-color 160ms ease-out;
+  }
+
+  .tet-banner-actions a:active {
+    transform: translateY(1px) scale(.975);
+    transition-duration: 80ms;
+  }
+}
+
+@media (min-width: 768px) {
+  .tet-banner { min-height: 100svh; padding: 98px 28px 56px; }
+  .tet-banner-art { width: min(100%, 48svh, 680px); }
+  .tet-banner-actions { gap: 13px; margin-top: clamp(14px, 2.2svh, 24px); }
+  .tet-banner-actions .tet-banner-book {
+    width: min(100%, 388px);
+    min-height: 68px;
+    padding: 13px 16px;
+    gap: 14px;
+    border-radius: 18px;
+  }
+  .tet-banner-book::before,
+  .tet-banner-book::after { width: 12px; height: 12px; margin-top: -6px; }
+  .tet-banner-book::before { left: -7px; }
+  .tet-banner-book::after { right: -7px; }
+  .tet-banner-book-icon { width: 44px; height: 44px; border-radius: 12px; }
+  .tet-banner-book-icon svg { width: 20px; height: 20px; }
+  .tet-banner-book-title { font-size: 15.5px; }
+  .tet-banner-book-sub { font-size: 12.5px; }
+  .tet-banner-book-arrow { width: 32px; height: 32px; }
+}
+
+@media (max-width: 350px) {
+  .tet-banner { padding-inline: 12px; }
+  .tet-banner-actions .tet-banner-menu { padding-inline: 18px; }
+  .tet-banner-actions .tet-banner-book {
+    gap: 9px;
+    min-height: 54px;
+    padding: 8px 11px;
+    border-radius: 14px;
+  }
+  .tet-banner-book-icon { width: 34px; height: 34px; border-radius: 9px; }
+  .tet-banner-book-icon svg { width: 16px; height: 16px; }
+  .tet-banner-book-title { font-size: 13px; }
+  .tet-banner-book-sub { font-size: 10.5px; white-space: normal; }
+  .tet-banner-book-arrow { width: 25px; height: 25px; }
+  .tet-petals i:first-child { left: 3%; }
+  .tet-petals i:nth-child(2) { right: 3%; }
+}
+
+@media (orientation: portrait) and (min-width: 480px) and (max-width: 767px) {
+  .tet-banner h1 { font-size: min(12vw, 8svh); }
+  .tet-banner-layout { gap: 12px; }
+  .tet-banner-art { width: min(92%, 44svh); }
+}
+
+@media (max-height: 700px) and (orientation: portrait) {
+  .tet-banner { padding-block: 62px 72px; }
+  .tet-banner-layout { gap: 7px; }
+  .tet-banner h1 { margin-top: 4px; font-size: min(12vw, 6.8svh); }
+  .tet-banner-art { width: min(86%, 36svh); }
+  .tet-banner-actions { margin-top: 7px; gap: 7px; }
+  .tet-banner-actions .tet-banner-menu { min-height: 44px; }
+  .tet-banner-actions .tet-banner-book { min-height: 52px; padding: 7px 11px; gap: 9px; }
+  .tet-banner-book-icon { width: 34px; height: 34px; border-radius: 9px; }
+  .tet-banner-book-arrow { width: 26px; height: 26px; }
+}
+
+@media (max-height: 580px) and (orientation: portrait) {
+  .tet-banner { padding-block: 58px 66px; }
+  .tet-banner-layout { gap: 5px; }
+  .tet-banner-art { width: min(76%, 30svh); }
+  .tet-banner-invitation { font-size: 13px; }
+  .tet-banner-actions .tet-banner-book { min-height: 46px; padding: 6px 10px; }
+  .tet-banner-book-icon { width: 30px; height: 30px; border-radius: 8px; }
+  .tet-banner-book-icon svg { width: 15px; height: 15px; }
+  .tet-banner-book-sub { font-size: 10px; }
+  .tet-banner-book-arrow { width: 24px; height: 24px; }
+}
+
+@media (orientation: landscape) and (min-width: 480px) {
+  .tet-banner { padding-inline: 4vw; }
+  .tet-banner::before { top: auto; bottom: 8%; left: -9%; }
+  .tet-banner::after { top: 16%; right: -6%; }
+  .tet-petals i:first-child { left: 0; }
+  .tet-petals i:nth-child(2) { right: 2%; }
+  .tet-petals i:last-child { right: 0; }
+  .tet-banner-layout {
+    grid-template-areas: "heading art" "copy art";
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    gap: 18px 2.5%;
+  }
+  .tet-banner-heading { align-self: end; }
+  .tet-banner-copy { align-self: start; }
+  .tet-banner h1 { font-size: clamp(34px, 6.1vw, 78px); }
+  .tet-banner-year { font-size: clamp(11px, 1.55vw, 16px); gap: 6px; white-space: nowrap; }
+  .tet-banner-year::before, .tet-banner-year::after { width: 4vw; }
+  .tet-banner-art { width: 100%; align-self: center; }
+  .tet-banner-invitation { font-size: clamp(13px, 1.8vw, 18px); }
+  .tet-banner-actions .tet-banner-book { width: min(100%, 368px); }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .tet-banner::before, .tet-banner::after, .tet-petals { display: none; }
+  .tet-banner { padding-block: 70px 10px; padding-right: max(84px, env(safe-area-inset-right)); }
+  .tet-banner-layout { row-gap: 6px; }
+  .tet-banner h1 { font-size: min(6vw, 9.6svh); margin-top: 3px; }
+  .tet-banner-art { width: min(100%, 82svh); }
+  .tet-banner-actions { margin-top: 7px; gap: 7px; }
+  .tet-banner-actions a { font-size: 13px; }
+  .tet-banner-actions .tet-banner-menu { min-height: 44px; padding-inline: 18px; }
+  .tet-banner-actions .tet-banner-book {
+    width: min(100%, 304px);
+    min-height: 46px;
+    padding: 6px 10px;
+    gap: 8px;
+    border-radius: 13px;
+  }
+  .tet-banner-book::before,
+  .tet-banner-book::after { width: 8px; height: 8px; margin-top: -4px; }
+  .tet-banner-book::before { left: -5px; }
+  .tet-banner-book::after { right: -5px; }
+  .tet-banner-book-icon { width: 30px; height: 30px; border-radius: 8px; }
+  .tet-banner-book-icon svg { width: 15px; height: 15px; }
+  .tet-banner-book-title { font-size: 12.5px; }
+  .tet-banner-book-sub { font-size: 10.5px; }
+  .tet-banner-book-arrow { width: 24px; height: 24px; }
+  .tet-banner-invitation { font-size: 13px; }
+}
+
+@media (orientation: landscape) and (max-height: 360px) {
+  .tet-banner { padding-top: 62px; }
+  .tet-banner-invitation { display: none; }
+  .tet-banner-layout { row-gap: 2px; }
+  .tet-banner-actions { margin-top: 4px; gap: 5px; }
+  .tet-banner-actions .tet-banner-book {
+    min-height: 44px;
+    padding: 5px 9px;
+    gap: 7px;
+  }
+  .tet-banner-book-icon { width: 28px; height: 28px; }
+  .tet-banner-book-sub { display: none; }
+  .tet-banner-book-arrow { width: 22px; height: 22px; }
+}
+
+@media (orientation: landscape) and (max-height: 310px) {
+  .tet-banner-year { display: none; }
+  .tet-banner h1 { margin-top: 0; font-size: 9svh; }
+  .tet-banner-art { width: min(100%, 72svh); }
+  .tet-banner-actions { margin-top: 2px; }
+}
+
 .home-content {
-  --home-content-ink: #0b3477;
-  --home-content-orange: #c64f12;
+  --home-content-ink: var(--tet-ink);
+  --home-content-orange: #99401e;
   --home-content-gutter: 24px;
   color: var(--home-content-ink);
-  background: #fcfaf6;
+  background: var(--tet-paper);
   font-family: 'Tiger Home Body', sans-serif;
 }
+
+.home-compact-footer { color: var(--tet-ink); background: var(--tet-paper); }
 
 .home-content-container {
   width: 100%;
@@ -20,16 +498,16 @@
   font: 600 21px/1.35 'Tiger Home Script', cursive;
 }
 
-.home-content h2 {
+.home-content :where(.home-section-heading, .home-atmosphere, .home-visit) h2 {
   font-size: 24px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -.045em;
 }
 
-.home-highlights { padding-block: 30px 26px; }
-.home-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.home-section-heading .home-kicker { margin-bottom: 3px; }
+.home-highlights { padding-block: 23px 26px; }
+.home-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 10px; margin-bottom: 8px; }
+.home-section-heading h2 { font-family: 'Tiger Home Heading', serif; }
 .home-text-link { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; min-height: 44px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .home-text-link svg { width: 15px; }
 
@@ -46,7 +524,7 @@
   scroll-snap-type: x mandatory;
   scroll-padding-inline: var(--home-content-gutter);
   scrollbar-width: thin;
-  scrollbar-color: #0b347730 transparent;
+  scrollbar-color: #741c2530 transparent;
 }
 
 .home-dish { min-width: 0; scroll-snap-align: start; }
@@ -55,7 +533,6 @@
 .home-dish-image > div { height: 100%; }
 .home-dish h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 12px 0 5px; min-height: 44px; font-size: 15px; font-weight: 600; line-height: 1.45; letter-spacing: -.025em; }
 .home-dish-price { display: block; color: var(--home-content-orange); font-size: 13px; font-weight: 600; line-height: 1.5; }
-.home-dish-unavailable { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 20px; background: #fffdf9ed; font-size: 11px; }
 .home-dish-skeleton { scroll-snap-align: start; }
 .home-dish-skeleton > div { aspect-ratio: 4 / 3; border-radius: 16px; background: #e9e5dd; }
 .home-dish-skeleton > span { display: block; width: 75%; height: 13px; margin-top: 13px; border-radius: 4px; background: #e9e5dd; }
@@ -63,49 +540,54 @@
 .home-catalog-notice { padding-block: 15px 20px; color: #626674; font-size: 13px; line-height: 1.7; }
 
 .home-atmosphere { padding-block: 12px 36px; }
-.home-atmosphere-photo { position: relative; margin: 0; aspect-ratio: 1.8; overflow: hidden; border-radius: 18px; background: #ede8df; }
+.home-atmosphere-photo { position: relative; margin: 0; aspect-ratio: 1.5; overflow: hidden; border-radius: 18px; background: #ede8df; }
 .home-atmosphere-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.home-atmosphere-photo figcaption { position: absolute; right: 10px; bottom: 10px; padding: 4px 8px; border-radius: 4px; color: #fff; background: #14231fc9; font-size: 9px; line-height: 1.5; }
+.home-atmosphere-photo figcaption { position: absolute; left: 10px; bottom: 10px; padding: 4px 8px; border-radius: 4px; color: #fff; background: #14231fc9; font-size: 9px; line-height: 1.5; }
 .home-atmosphere-copy { padding-top: 19px; }
 .home-atmosphere-copy .home-kicker { margin-bottom: 4px; }
 .home-atmosphere-copy h2 { font: 700 28px/1.3 'Tiger Home Heading', serif; letter-spacing: -.04em; }
-.home-atmosphere-copy p { max-width: 370px; margin-top: 11px; color: #5b6070; font-size: 12px; line-height: 1.8; }
+.home-atmosphere-copy p { max-width: 370px; margin-top: 11px; color: #5b6070; font-size: 14px; line-height: 1.8; }
 
-.home-visit { padding-block: 30px 32px; color: #fffdf9; background: #0b3477; }
-.home-visit .home-kicker { color: #ffc18c; }
-.home-visit h2 { margin-top: 4px; font-size: 30px; }
+.home-visit { padding-block: 30px 32px; color: #fffdf9; background: var(--tet-wine); }
+.home-visit .home-kicker { color: var(--tet-gold); }
+.home-visit h2 { font-family: 'Tiger Home Heading', serif; margin-top: 4px; font-size: 30px; }
 .home-visit-details { margin-top: 20px; }
 .home-visit-details dl { display: grid; gap: 12px; margin: 0; }
 .home-visit-details dl > div { display: flex; align-items: flex-start; gap: 12px; }
-.home-visit-details dt { padding-top: 2px; flex-shrink: 0; color: #ffc18c; }
-.home-visit-details dd { margin: 0; max-width: 440px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
-.home-visit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 23px; }
+.home-visit-details dt { padding-top: 2px; flex-shrink: 0; color: var(--tet-gold); }
+.home-visit-details dd { margin: 0; max-width: 440px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.home-visit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.home-visit-details dl + .home-visit-actions { margin-top: 23px; }
 .home-visit-actions > a { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 46px; padding: 10px 14px; border-radius: 25px; font-size: 13px; font-weight: 600; text-decoration: none; }
-.home-visit-book { color: #0b3477; background: #ffbf83; }
+.home-visit-book { color: var(--tet-wine); background: var(--tet-gold); }
 .home-visit-directions { border: 1px solid #fffdf966; }
+.home-visit-contact { display: flex; flex-wrap: wrap; column-gap: 22px; margin-top: 8px; }
+.home-visit-contact a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12px; text-underline-offset: 4px; }
+.home-visit-contact svg { flex-shrink: 0; color: var(--tet-gold); }
 
 .home-content a:focus-visible { outline: 2px solid var(--home-content-ink); outline-offset: 5px; }
-.home-visit a:focus-visible { outline-color: #ffbf83; }
+.home-visit a:focus-visible { outline-color: var(--tet-gold); }
 
 @media (hover: hover) {
   .home-text-link:hover, .home-dish-link:hover h3 { color: var(--home-content-orange); }
-  .home-visit-book:hover { background: #ffd3ab; }
+  .home-visit-book:hover { background: #ffe5b4; }
   .home-visit-directions:hover { background: #fffdf915; }
+  .home-visit-contact a:hover { text-decoration: underline; }
 }
 
 @media (max-width: 359px) {
   .home-content { --home-content-gutter: 20px; }
-  .home-section-heading { flex-wrap: wrap; row-gap: 0; margin-bottom: 12px; }
-  .home-section-heading .home-text-link { margin-top: 3px; }
+  .home-section-heading h2 { font-size: 19px; }
+  .home-visit-actions > a { gap: 6px; padding-inline: 8px; }
 }
 
 @media (min-width: 768px) {
   .home-content { --home-content-gutter: 40px; }
   .home-highlights { padding-block: 54px 38px; }
-  .home-content h2 { font-size: 32px; }
-  .home-section-heading { margin-bottom: 26px; }
+  .home-content :where(.home-section-heading, .home-atmosphere, .home-visit) h2 { font-size: 32px; }
+  .home-section-heading { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 26px; }
   .home-text-link { gap: 10px; font-size: 13px; }
-  .home-dish-rail { max-width: 1160px; grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-columns: auto; gap: 22px; overflow: visible; }
+  .home-dish-rail { max-width: 1160px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-columns: auto; gap: 22px; overflow: visible; }
   .home-dish h3 { font-size: 16px; min-height: 47px; }
   .home-dish-price { font-size: 14px; }
   .home-atmosphere { display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 46px; padding-block: 30px 62px; }

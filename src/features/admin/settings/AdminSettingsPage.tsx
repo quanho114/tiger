@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type FC } from 'react'
+import { useState, useEffect, useCallback, useRef, type FC } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Clock,
@@ -32,7 +32,15 @@ import { FeedbackAuditSection } from './FeedbackAuditSection'
 import { ConciergeLlmSection } from './ConciergeLlmSection'
 import { AdminLoading } from '../components/AdminLoading'
 
-type TabKey = 'operations' | 'menu' | 'areas' | 'feedback' | 'chatbot'
+const settingsTabs = [
+  { id: 'operations', label: 'Vận hành & Giờ mở cửa', icon: Clock },
+  { id: 'menu', label: 'Thực đơn & Danh mục', icon: UtensilsCrossed },
+  { id: 'areas', label: 'Khu vực & Phí vận chuyển', icon: Building2 },
+  { id: 'feedback', label: 'Phản hồi & Nhật ký', icon: ScrollText },
+  { id: 'chatbot', label: 'Chatbot AI', icon: Bot },
+] as const
+
+type TabKey = typeof settingsTabs[number]['id']
 
 function extractItems<T>(raw: { items?: T[]; data?: T[] } | T[] | null | undefined): T[] {
   if (!raw) return []
@@ -46,7 +54,12 @@ export const AdminSettingsPage: FC = () => {
   const { refreshKey } = useAdmin()
 
   const [activeTab, setActiveTab] = useState<TabKey>('operations')
-  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const activeTabRef = useRef<TabKey>('operations')
+  const [isLoading, setIsLoading] = useState(true)
+  const [operationsKey, setOperationsKey] = useState(0)
+  const [loadErrors, setLoadErrors] = useState<string[]>([])
+  const requestSequence = useRef(0)
+  const [loadedTab, setLoadedTab] = useState<TabKey | null>(null)
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
 
   // Data states
@@ -70,60 +83,70 @@ export const AdminSettingsPage: FC = () => {
   }
 
   const loadData = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      const [
-        settingsRes,
-        categoriesRes,
-        itemsRes,
-        hoursRes,
-        closuresRes,
-        areasRes,
-        zonesRes,
-        feedbackRes,
-        auditRes,
-      ] = await Promise.all([
-        adminApi.get<AdminRestaurantSettings>('/settings'),
-        adminApi.get<{ items: AdminCategory[] } | AdminCategory[]>('/categories'),
-        adminApi.get<{ items: AdminMenuItem[] } | AdminMenuItem[]>('/menu-items'),
-        adminApi.get<{ items: AdminBusinessHour[] } | AdminBusinessHour[]>('/settings/hours'),
-        adminApi.get<{ items: AdminBusinessClosure[] } | AdminBusinessClosure[]>('/settings/closures'),
-        adminApi.get<{ items: AdminSeatingArea[] } | AdminSeatingArea[]>('/seating-areas'),
-        adminApi.get<{ items: AdminDeliveryZone[] } | AdminDeliveryZone[]>('/delivery-zones'),
-        adminApi.get<{ data: AdminConciergeFeedback[] } | AdminConciergeFeedback[]>('/concierge/feedback'),
-        adminApi.get<{ items: AdminAuditLog[] } | AdminAuditLog[]>('/audit'),
-      ])
+    const tab = activeTabRef.current
+    const sequence = ++requestSequence.current
+    setIsLoading(true)
+    const failures: string[] = []
 
-      setSettings(settingsRes.data)
-      setCategories(extractItems<AdminCategory>(categoriesRes.data))
-      setMenuItems(extractItems<AdminMenuItem>(itemsRes.data))
-      setBusinessHours(extractItems<AdminBusinessHour>(hoursRes.data))
-      setBusinessClosures(extractItems<AdminBusinessClosure>(closuresRes.data))
-      setSeatingAreas(extractItems<AdminSeatingArea>(areasRes.data))
-      setDeliveryZones(extractItems<AdminDeliveryZone>(zonesRes.data))
-      setFeedbacks(extractItems<AdminConciergeFeedback>(feedbackRes.data))
-      setAuditLogs(extractItems<AdminAuditLog>(auditRes.data))
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Không thể tải cấu hình quán', 'error')
-    } finally {
-      setIsLoading(false)
+    async function load<T>(path: string, label: string, apply: (data: T) => void) {
+      try {
+        const response = await adminApi.get<T>(path)
+        if (sequence === requestSequence.current) apply(response.data)
+      } catch {
+        failures.push(label)
+      }
     }
+
+    switch (tab) {
+      case 'operations':
+        await Promise.all([
+          load<AdminRestaurantSettings>('/settings', 'cấu hình quán', setSettings),
+          load<{ items: AdminBusinessHour[] }>('/settings/hours', 'giờ phục vụ', data => setBusinessHours(extractItems(data))),
+          load<{ items: AdminBusinessClosure[] }>('/settings/closures', 'ngày nghỉ', data => setBusinessClosures(extractItems(data))),
+        ])
+        break
+      case 'menu':
+        await Promise.all([
+          load<{ items: AdminCategory[] }>('/categories', 'danh mục', data => setCategories(extractItems(data))),
+          load<{ items: AdminMenuItem[] }>('/menu-items', 'món ăn', data => setMenuItems(extractItems(data))),
+        ])
+        break
+      case 'areas':
+        await Promise.all([
+          load<{ items: AdminSeatingArea[] }>('/seating-areas', 'khu vực bàn', data => setSeatingAreas(extractItems(data))),
+          load<{ items: AdminDeliveryZone[] }>('/delivery-zones', 'phí giao hàng', data => setDeliveryZones(extractItems(data))),
+        ])
+        break
+      case 'feedback':
+        await Promise.all([
+          load<{ items: AdminConciergeFeedback[] }>('/concierge/feedback', 'phản hồi', data => setFeedbacks(extractItems(data))),
+          load<{ items: AdminAuditLog[] }>('/audit', 'nhật ký', data => setAuditLogs(extractItems(data))),
+        ])
+        break
+      case 'chatbot':
+        break
+    }
+
+    if (sequence !== requestSequence.current) return
+    setLoadErrors(failures)
+    setIsLoading(false)
+    setLoadedTab(tab)
+    return failures.length === 0
   }, [])
+
+  const reloadData = useCallback(async () => { await loadData() }, [loadData])
 
   useEffect(() => {
     void loadData()
-  }, [loadData, refreshKey])
-
-  if (isLoading && !settings) {
-    return <AdminLoading variant="block" label="Đang tải cấu hình quán..." />
-  }
+    return () => { requestSequence.current += 1 }
+  }, [activeTab, loadData, refreshKey])
 
   const newFeedbackCount = feedbacks.filter((f) => f.status === 'NEW').length
+  const tabReady = loadedTab === activeTab
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
+    <div className="admin-settings space-y-5">
+      <div className="admin-dashboard-heading">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -140,20 +163,25 @@ export const AdminSettingsPage: FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          disabled={isLoading}
-          className="self-start sm:self-auto px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-400'}`} />
-          <span>Làm mới</span>
-        </button>
+        {activeTab !== 'chatbot' && (
+          <button
+            type="button"
+            onClick={async () => {
+              if (await loadData() && activeTab === 'operations') setOperationsKey(key => key + 1)
+            }}
+            disabled={isLoading}
+            className="elera-btn-secondary"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-400'}`} />
+            <span>Làm mới</span>
+          </button>
+        )}
       </div>
 
-      {/* Global Notification Banner */}
+      {tabReady && loadErrors.length > 0 && <p role="alert" className="admin-inline-warning">Chưa tải được {loadErrors.join(', ')}. Bấm Làm mới để thử lại.</p>}
       {statusMessage && (
         <div
+          role={statusMessage.type === 'error' ? 'alert' : 'status'}
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs transition-all ${
             statusMessage.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -171,104 +199,25 @@ export const AdminSettingsPage: FC = () => {
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="text-slate-400 hover:text-slate-600 p-1"
+            aria-label="Đóng thông báo"
+            className="elera-icon-btn shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Modern Tabs Navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200/80 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('operations')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'operations'
-              ? 'bg-blue-600 text-white shadow-2xs'
-              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Clock className="w-3.5 h-3.5" />
-          <span>Vận Hành & Giờ Mở Cửa</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('menu')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'menu'
-              ? 'bg-blue-600 text-white shadow-2xs'
-              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <UtensilsCrossed className="w-3.5 h-3.5" />
-          <span>Thực Đơn & Danh Mục</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-              activeTab === 'menu' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {menuItems.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('areas')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'areas'
-              ? 'bg-blue-600 text-white shadow-2xs'
-              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Building2 className="w-3.5 h-3.5" />
-          <span>Khu Vực & Phí Vận Chuyển</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-              activeTab === 'areas' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {seatingAreas.length}/{deliveryZones.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('feedback')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'feedback'
-              ? 'bg-blue-600 text-white shadow-2xs'
-              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <ScrollText className="w-3.5 h-3.5" />
-          <span>Phản Hồi & Nhật Ký</span>
-          {newFeedbackCount > 0 && (
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                activeTab === 'feedback'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-              }`}
-            >
-              {newFeedbackCount} mới
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('chatbot')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'chatbot'
-              ? 'bg-blue-600 text-white shadow-2xs'
-              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Bot className="w-3.5 h-3.5" />
-          <span>Chatbot AI</span>
-        </button>
+      <div role="group" aria-label="Mục cài đặt" className="admin-settings-switcher">
+        {settingsTabs.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-pressed={activeTab === id} onClick={() => {
+            activeTabRef.current = id
+            setActiveTab(id)
+          }}>
+            <Icon size={18} aria-hidden="true" />
+            <span>{label}</span>
+            {id === 'feedback' && newFeedbackCount > 0 && <small>{newFeedbackCount} mới</small>}
+          </button>
+        ))}
       </div>
 
       {/* Dedicated Menu Page Notice Banner */}
@@ -280,10 +229,10 @@ export const AdminSettingsPage: FC = () => {
             </div>
             <div>
               <div className="text-xs font-bold text-slate-900">
-                Trang Quản Lý Thực Đơn Nâng Cao (/admin/menu)
+                Quản lý món đang phục vụ
               </div>
               <div className="text-[11px] text-slate-600">
-                Tìm kiếm, lọc danh mục và cập nhật trạng thái món trực quan dành riêng cho giờ cao điểm.
+                Tìm món và cập nhật trạng thái bán.
               </div>
             </div>
           </div>
@@ -298,13 +247,16 @@ export const AdminSettingsPage: FC = () => {
       )}
 
       {/* Tab Panels */}
-      <div>
+      {!tabReady ? <AdminLoading variant="block" label="Đang tải cấu hình quán..." /> : <div>
         {activeTab === 'operations' && (
           <OperationsHoursSection
+            key={operationsKey}
             settings={settings}
+            hoursUnavailable={loadErrors.includes('giờ phục vụ')}
+            closuresUnavailable={loadErrors.includes('ngày nghỉ')}
             businessHours={businessHours}
             businessClosures={businessClosures}
-            onReload={loadData}
+            onReload={reloadData}
             onNotify={notify}
           />
         )}
@@ -313,7 +265,7 @@ export const AdminSettingsPage: FC = () => {
           <MenuContentSection
             categories={categories}
             menuItems={menuItems}
-            onReload={loadData}
+            onReload={reloadData}
             onNotify={notify}
           />
         )}
@@ -322,7 +274,7 @@ export const AdminSettingsPage: FC = () => {
           <AreasZonesSection
             seatingAreas={seatingAreas}
             deliveryZones={deliveryZones}
-            onReload={loadData}
+            onReload={reloadData}
             onNotify={notify}
           />
         )}
@@ -331,13 +283,13 @@ export const AdminSettingsPage: FC = () => {
           <FeedbackAuditSection
             feedbackList={feedbacks}
             auditLogs={auditLogs}
-            onReload={loadData}
+            onReload={reloadData}
             onNotify={notify}
           />
         )}
 
         {activeTab === 'chatbot' && <ConciergeLlmSection onNotify={notify} />}
-      </div>
+      </div>}
     </div>
   )
 }

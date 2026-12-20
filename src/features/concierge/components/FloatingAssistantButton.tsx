@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 export type AssistantStatus = 'idle' | 'online' | 'thinking' | 'offline'
 
 export interface FloatingAssistantButtonProps {
+  festive?: boolean
   hidden?: boolean
   open: boolean
   status?: AssistantStatus
@@ -13,7 +14,7 @@ export interface FloatingAssistantButtonProps {
 }
 
 export const FloatingAssistantButton: FC<FloatingAssistantButtonProps> = ({
-  hidden = false, open, status = 'idle', unreadCount = 0, onClick, className = '',
+  hidden = false, festive = false, open, status = 'idle', unreadCount = 0, onClick, className = '',
 }) => {
   const element = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
@@ -66,13 +67,13 @@ export const FloatingAssistantButton: FC<FloatingAssistantButtonProps> = ({
     </span>
     <button type="button" onClick={onClick} aria-describedby="concierge-button-label"
       aria-label={open ? 'Đóng Tiger Concierge' : 'Mở Tiger Concierge'} aria-expanded={open}
-      className={`relative flex h-16 w-16 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ed7328] ${open ? 'rounded-full bg-[#173866] text-white shadow-md shadow-[#173866]/20' : 'border-0 bg-transparent'}`}>
+      className={`relative flex h-16 w-16 ${festive ? 'max-[340px]:size-12' : ''} items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ed7328] ${open ? 'rounded-full bg-[#173866] text-white shadow-md shadow-[#173866]/20' : 'border-0 bg-transparent'}`}>
       {open ? <X size={22} aria-hidden="true" /> : (
         <span className="relative block h-full w-full" aria-hidden="true">
-          <img src="/brand/tiger345/concierge/tiger-bot-original.png" alt="" draggable={false} className="h-full w-full object-contain" />
-          <span className="pointer-events-none absolute -top-8 right-0 whitespace-nowrap rounded-xl border border-[#ed7328]/20 bg-[#fff9ef] px-2.5 py-1 text-[10px] font-semibold leading-4 tracking-wide text-[#1f2d4d] shadow-[0_2px_8px_rgba(84,54,27,0.08)]">
+          <img src={festive ? '/brand/tiger345/concierge/tiger-bot-tet.webp' : '/brand/tiger345/concierge/tiger-bot-original.png'} alt="" draggable={false} className="h-full w-full object-contain" />
+          <span className={`pointer-events-none absolute -top-8 right-0 whitespace-nowrap rounded-xl border bg-[#fff9ef] py-1 text-[10px] font-semibold leading-4 tracking-wide shadow-[0_2px_8px_rgba(84,54,27,0.08)] ${festive ? 'border-[#be852d]/40 px-2 text-[#741c25] max-[340px]:hidden' : 'border-[#ed7328]/20 px-2.5 text-[#1f2d4d]'}`}>
             Hỏi Tiger
-            <span className="absolute -bottom-1 right-3 h-2 w-2 rotate-45 rounded-br-[2px] border-b border-r border-[#ed7328]/20 bg-[#fff9ef]" />
+            <span className="absolute -bottom-1 right-3 h-2 w-2 rotate-45 rounded-br-[2px] border-b border-r border-inherit bg-[#fff9ef]" />
           </span>
         </span>
       )}

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import pg from 'pg'
-import { configuredValue, readEnv } from '../_shared/environment.ts'
+import { allowsLocalDefaults, configuredValue, readEnv } from '../_shared/environment.ts'
 import { handleCorsPreflight } from '../_shared/cors.ts'
 import { getOrCreateRequestId, getClientIp, jsonResponse } from '../_shared/request.ts'
 import { toErrorResponse, AppError } from '../_shared/errors.ts'
@@ -96,8 +96,23 @@ export async function handleAdminApi(req: Request, ctx: FunctionContext = {}): P
 
   try {
     const clientIp = getClientIp(req)
+    const isLocalLoopback = allowsLocalDefaults() && (clientIp === '127.0.0.1' || clientIp === '::1')
 
-    // 2. Strict Active Admin or System Cron Verification
+    // 2a. Pre-authentication IP rate limit (blocks unauthenticated auth/cron brute-force & pool exhaustion)
+    await assertRateLimit(pool, {
+      key: `admin_preauth:${clientIp}`,
+      limit: isLocalLoopback ? 600 : 60,
+      windowSeconds: 60,
+    })
+    if (req.headers.get('x-cron-secret')) {
+      await assertRateLimit(pool, {
+        key: `admin_cron_preauth:${clientIp}`,
+        limit: isLocalLoopback ? 120 : 10,
+        windowSeconds: 60,
+      })
+    }
+
+    // 2b. Strict Active Admin or System Cron Verification
     const url = new URL(req.url)
     const path = url.pathname.replace(/^\/functions\/v1\/admin-api/, '').replace(/^\/admin-api/, '')
     const isCronAuthorized = authorizeCron(req, path, readEnv('CRON_SECRET'))
@@ -108,6 +123,7 @@ export async function handleAdminApi(req: Request, ctx: FunctionContext = {}): P
         role: 'admin',
         userId: '00000000-0000-0000-0000-000000000000',
         displayName: 'System Retention Scheduler',
+        adminRole: 'owner',
       }
     } else {
       // Verifies user JWT AND admin_profiles.active = true on EVERY request
@@ -135,7 +151,7 @@ export async function handleAdminApi(req: Request, ctx: FunctionContext = {}): P
       requestId
     )
     if (accountResponse) return accountResponse
-    const financialResponse = await handleFinancialRoutes(req, path, pool, requestId)
+    const financialResponse = await handleFinancialRoutes(req, path, actor, pool, requestId)
     if (financialResponse) return financialResponse
     // Identity & Health: /health or /me returns the authenticated admin actor
     if (path === '/health' || path === '' || path === '/' || path === '/me') {
@@ -145,6 +161,7 @@ export async function handleAdminApi(req: Request, ctx: FunctionContext = {}): P
           service: 'admin-api',
           actor: {
             role: actor.role,
+            adminRole: actor.adminRole,
             userId: actor.userId,
             displayName: actor.displayName,
           },

@@ -43,7 +43,9 @@ describe('API routing after handler extraction', () => {
       const response = await handleAdminApi(request('admin', route), context)
       expect(response.status).toBe(403)
       expect(query).not.toHaveBeenCalled()
-      expect(guards.rateLimit).not.toHaveBeenCalled()
+      // Pre-auth IP rate limit runs before requireAdmin; post-auth admin rate limit does not run
+      expect(guards.rateLimit).toHaveBeenCalledOnce()
+      expect(guards.rateLimit.mock.calls[0][1].key).toMatch(/^admin_preauth:/)
     }
   )
 
@@ -57,7 +59,7 @@ describe('API routing after handler extraction', () => {
     expect(await response.json()).toMatchObject({ data: { items: [], total: 2 } })
     expect(query.mock.calls[0][1]).toEqual(['pending'])
     expect(query.mock.calls[1][1]).toEqual(['pending', 10, 20])
-    expect(guards.rateLimit).toHaveBeenCalledOnce()
+    expect(guards.rateLimit).toHaveBeenCalledTimes(2)
   })
 
   it('preserves public catalog routing and filtering', async () => {
@@ -117,16 +119,20 @@ describe('API routing after handler extraction', () => {
   it('opens a guest conversation through the public handler without menu cards', async () => {
     const model = new ConciergeLlmOrchestrator({ customAdapter: async () => ({ reply_text: 'Chào bạn, mình giúp chọn món nhé?',
       tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) })
-    const client = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('pg_try_advisory') ? [{ acquired: true }] : [] })),
-      release: vi.fn() }
+    const leaseQuery = vi.fn(async (sql: string) => {
+      const acquired = sql.includes('concierge_turn_leases') && sql.includes('RETURNING')
+      return { rows: acquired ? [{ session_key: 'guest' }] : [], rowCount: acquired ? 1 : 0 }
+    })
+    const connect = vi.fn()
     const response = await handlePublicApi(new Request('http://localhost/public-api/concierge/action', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
         page_context: { page: 'menu' }, action: { type: 'open_conversation' } }),
-    }), { ...context, pool: { query, connect: async () => client } as unknown as pg.Pool,
+    }), { ...context, pool: { query: leaseQuery, connect } as unknown as pg.Pool,
       conciergeSessionStore: createConciergeV2SessionStore({ backend: new InMemoryConciergeV2SessionBackend() }),
       orchestrator: model })
     expect(response.status).toBe(200)
+    expect(connect).not.toHaveBeenCalled()
     expect(await response.json()).toMatchObject({ message: 'Chào bạn, mình giúp chọn món nhé?', cards: [],
       session: { state_version: 2 } })
   })
@@ -134,13 +140,15 @@ describe('API routing after handler extraction', () => {
   it('streams a working status before the committed completion', async () => {
     const model = new ConciergeLlmOrchestrator({ customAdapter: async () => ({ reply_text: 'Chào bạn.',
       tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) })
-    const client = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('pg_try_advisory') ? [{ acquired: true }] : [] })),
-      release: vi.fn() }
+    const leaseQuery = vi.fn(async (sql: string) => {
+      const acquired = sql.includes('concierge_turn_leases') && sql.includes('RETURNING')
+      return { rows: acquired ? [{ session_key: 'guest' }] : [], rowCount: acquired ? 1 : 0 }
+    })
     const response = await handlePublicApi(new Request('http://localhost/public-api/concierge/action', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
         action: { type: 'open_conversation' } }),
-    }), { ...context, pool: { query, connect: async () => client } as unknown as pg.Pool,
+    }), { ...context, pool: { query: leaseQuery } as unknown as pg.Pool,
       conciergeSessionStore: createConciergeV2SessionStore({ backend: new InMemoryConciergeV2SessionBackend() }),
       orchestrator: model })
     expect(response.headers.get('content-type')).toContain('text/event-stream')
@@ -157,13 +165,15 @@ describe('API routing after handler extraction', () => {
       return { reply_text: 'Chào bạn, mình giúp chọn món theo khẩu vị nhé.', tool_calls: [],
         tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }
     } })
-    const client = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('pg_try_advisory') ? [{ acquired: true }] : [] })),
-      release: vi.fn() }
+    const leaseQuery = vi.fn(async (sql: string) => {
+      const acquired = sql.includes('concierge_turn_leases') && sql.includes('RETURNING')
+      return { rows: acquired ? [{ session_key: 'guest' }] : [], rowCount: acquired ? 1 : 0 }
+    })
     const response = await handlePublicApi(new Request('http://localhost/public-api/concierge/action', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
         action: { type: 'open_conversation' } }),
-    }), { ...context, pool: { query, connect: async () => client } as unknown as pg.Pool,
+    }), { ...context, pool: { query: leaseQuery } as unknown as pg.Pool,
       conciergeSessionStore: createConciergeV2SessionStore({ backend: new InMemoryConciergeV2SessionBackend() }),
       orchestrator: model })
     const wire = await response.text()
@@ -174,13 +184,15 @@ describe('API routing after handler extraction', () => {
 
   it('ends a failed stream with an error and no completion', async () => {
     const model = new ConciergeLlmOrchestrator({ customAdapter: async () => { throw new AppError('SERVICE_UNAVAILABLE', 'provider down', 503) } })
-    const client = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('pg_try_advisory') ? [{ acquired: true }] : [] })),
-      release: vi.fn() }
+    const leaseQuery = vi.fn(async (sql: string) => {
+      const acquired = sql.includes('concierge_turn_leases') && sql.includes('RETURNING')
+      return { rows: acquired ? [{ session_key: 'guest' }] : [], rowCount: acquired ? 1 : 0 }
+    })
     const response = await handlePublicApi(new Request('http://localhost/public-api/concierge/action', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
         action: { type: 'open_conversation' } }),
-    }), { ...context, pool: { query, connect: async () => client } as unknown as pg.Pool,
+    }), { ...context, pool: { query: leaseQuery } as unknown as pg.Pool,
       conciergeSessionStore: createConciergeV2SessionStore({ backend: new InMemoryConciergeV2SessionBackend() }),
       orchestrator: model })
     const wire = await response.text()

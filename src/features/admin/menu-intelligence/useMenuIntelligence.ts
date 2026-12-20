@@ -1,5 +1,5 @@
 // Tiger Admin — Menu Intelligence lifecycle (web-only).
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AdminMenuItem } from '../types'
 import type { CoverageReport, ProfileDetail, ProfileStatus } from './types'
 import { fetchCoverage, fetchMenuItems, fetchProfile } from './api'
@@ -18,10 +18,6 @@ export function dishFilterOf(status: ProfileStatus | 'UNKNOWN'): DishFilter | nu
   return null
 }
 
-function filterOf(status: ProfileStatus | 'UNKNOWN'): DishFilter | null {
-  return dishFilterOf(status)
-}
-
 export function useMenuIntelligence() {
   const [coverage, setCoverage] = useState<CoverageReport | null>(null)
   const [dishes, setDishes] = useState<AdminMenuItem[]>([])
@@ -31,6 +27,9 @@ export function useMenuIntelligence() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ProfileDetail | null>(null)
   const [isDetailLoading, setIsDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const detailRequest = useRef(0)
+  const currentSelection = useRef<string | null>(null)
   const [notice, setNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
 
   const notify = useCallback((text: string, type: 'success' | 'error') => {
@@ -42,8 +41,8 @@ export function useMenuIntelligence() {
     }
   }, [])
 
-  const reload = useCallback(async () => {
-    setIsLoading(true)
+  const reload = useCallback(async (showLoading = true) => {
+    if (showLoading) setIsLoading(true)
     try {
       const [report, items] = await Promise.all([fetchCoverage(), fetchMenuItems()])
       setCoverage(report)
@@ -51,7 +50,7 @@ export function useMenuIntelligence() {
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Không tải được dữ liệu', 'error')
     } finally {
-      setIsLoading(false)
+      if (showLoading) setIsLoading(false)
     }
   }, [notify])
 
@@ -69,62 +68,77 @@ export function useMenuIntelligence() {
   const rows: DishRow[] = useMemo(() => {
     const keyword = search.trim().toLowerCase()
     return dishes
-      .map((item) => {
-        const s = statusById.get(item.id)
-        void s
-        // NOTE: 'UNKNOWN' needs as const — otherwise it widens to string
-        // inside the map callback and breaks DishRow inference.
-        const status = (s ?? 'UNKNOWN') as DishRow['status']
-        return { item, status }
-      })
+      .map((item): DishRow => ({ item, status: statusById.get(item.id) ?? 'UNKNOWN' }))
       .filter(({ item, status }) => {
-        if (filter !== 'all' && filterOf(status) !== filter) return false
+        if (filter !== 'all' && dishFilterOf(status) !== filter) return false
         if (keyword && !`${item.name} ${item.category_name ?? ''}`.toLowerCase().includes(keyword)) return false
         return true
       })
       .sort((a, b) => a.item.name.localeCompare(b.item.name, 'vi'))
   }, [dishes, statusById, filter, search])
 
-  const selectDish = useCallback(
-    async (id: string) => {
-      setSelectedId(id)
-      setDetail(null)
-      setIsDetailLoading(true)
+  const loadDetail = useCallback(
+    async (id: string, showLoading: boolean) => {
+      const request = ++detailRequest.current
+      setDetailError(null)
+      setIsDetailLoading(showLoading)
       try {
-        setDetail(await fetchProfile(id))
+        const profile = await fetchProfile(id)
+        if (request !== detailRequest.current) return null
+        setDetail(profile)
+        return profile
       } catch (error) {
-        notify(error instanceof Error ? error.message : 'Không tải được hồ sơ món', 'error')
+        if (request === detailRequest.current) {
+          setDetailError(error instanceof Error ? error.message : 'Không tải được hồ sơ món')
+        }
+        return null
       } finally {
-        setIsDetailLoading(false)
+        if (request === detailRequest.current) setIsDetailLoading(false)
       }
     },
-    [notify]
+    []
   )
 
+  const selectDish = useCallback((id: string) => {
+    currentSelection.current = id
+    setNotice(null)
+    setSelectedId(id)
+    setDetail(null)
+    return loadDetail(id, true)
+  }, [loadDetail])
+
+  const closeDetail = useCallback(() => {
+    currentSelection.current = null
+    detailRequest.current += 1
+    setSelectedId(null)
+    setDetail(null)
+    setDetailError(null)
+    setIsDetailLoading(false)
+  }, [])
+
   const refreshDetail = useCallback(async () => {
-    await reload()
-    if (selectedId) {
-      try {
-        setDetail(await fetchProfile(selectedId))
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Không tải được hồ sơ món', 'error')
-      }
-    }
-  }, [reload, selectedId, notify])
+    await reload(false)
+    return selectedId && currentSelection.current === selectedId
+      ? loadDetail(selectedId, false)
+      : null
+  }, [reload, selectedId, loadDetail])
 
   return {
     coverage,
     rows,
     dishes,
     isLoading,
+    reload,
     filter,
     setFilter,
     search,
     setSearch,
     selectedId,
     selectDish,
+    closeDetail,
     detail,
     isDetailLoading,
+    detailError,
     notice,
     notify,
     refreshDetail,

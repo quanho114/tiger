@@ -1,14 +1,5 @@
 import { useState, useEffect, useMemo, type FC } from 'react'
-import {
-  Search,
-  Printer,
-  FileText,
-  Download,
-  CreditCard,
-  Banknote,
-  ShoppingBag,
-  Armchair,
-} from 'lucide-react'
+import { CreditCard, Download, FileText, Search } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
 import { useAdmin } from '../layout/AdminContext'
 import { ReceiptModal } from '../components/ReceiptModal'
@@ -16,23 +7,31 @@ import { AdminLoading } from '../components/AdminLoading'
 import type { AdminInvoiceItem } from '../types'
 import { downloadCsv } from '../utils/downloadCsv'
 
-export const AdminInvoicesPage: FC = () => {
-  const { refreshKey } = useAdmin()
+const dateRanges = [
+  ['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['week', '7 ngày qua'],
+] as const
+type DateRange = typeof dateRanges[number][0]
+const orderLabels = { dine_in: 'Tại quán', delivery: 'Giao hàng', takeaway: 'Mang đi' }
+const paymentLabels: Record<string, string> = { cash: 'Tiền mặt', bank_transfer: 'Chuyển khoản' }
+const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`
+const paidAtFormatter = new Intl.DateTimeFormat('vi-VN', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
+})
 
+export const AdminInvoicesPage: FC = () => {
+  const { refreshKey, triggerRefresh } = useAdmin()
   const [error, setError] = useState<string | null>(null)
   const [invoices, setInvoices] = useState<AdminInvoiceItem[]>([])
-  const [isLoading, setIsLoading] = useState<boolean>(true)
-  const [searchTerm, setSearchTerm] = useState<string>('')
-  const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'dine_in' | 'delivery' | 'takeaway'>('all')
-  const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'bank_transfer'>('all')
-  const [dateRange, setDateRange] = useState<'today' | 'yesterday' | 'week'>('today')
-
+  const [isLoading, setIsLoading] = useState(true)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [orderTypeFilter, setOrderTypeFilter] = useState('all')
+  const [paymentFilter, setPaymentFilter] = useState('all')
+  const [dateRange, setDateRange] = useState<DateRange>('today')
+  const [loadedRange, setLoadedRange] = useState<DateRange | null>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<AdminInvoiceItem | null>(null)
-  const [receiptModalOpen, setReceiptModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
     let mounted = true
-
     async function loadInvoices() {
       try {
         setIsLoading(true)
@@ -42,396 +41,121 @@ export const AdminInvoicesPage: FC = () => {
         while (more && mounted) {
           const res = await adminApi.get<{ items: AdminInvoiceItem[]; has_more: boolean }>(`/invoices?range=${dateRange}&limit=100&offset=${items.length}`)
           items.push(...res.data.items)
-          more = res.data.has_more
+          more = res.data.has_more && res.data.items.length > 0
         }
-        if (mounted) setInvoices(items)
+        if (mounted) {
+          setInvoices(items)
+          setLoadedRange(dateRange)
+        }
       } catch (err) {
         if (mounted) {
           setInvoices([])
           setError(err instanceof Error ? err.message : 'Không thể tải hóa đơn')
         }
       } finally {
-        if (mounted) {
-          setIsLoading(false)
-        }
+        if (mounted) setIsLoading(false)
       }
     }
-
     void loadInvoices()
-
-    return () => {
-      mounted = false
-    }
+    return () => { mounted = false }
   }, [refreshKey, dateRange])
 
-  // Filtering
   const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
-      // Type filter
-      if (orderTypeFilter !== 'all' && inv.order_type !== orderTypeFilter) return false
-      // Payment filter
-      if (paymentFilter !== 'all' && inv.payment_method !== paymentFilter) return false
-      // Search
-      if (searchTerm.trim()) {
-        const term = searchTerm.toLowerCase().trim()
-        const matchCode = inv.code.toLowerCase().includes(term)
-        const matchTable = (inv.table_name || '').toLowerCase().includes(term)
-        const matchCustomer = (inv.customer_name || '').toLowerCase().includes(term)
-        const matchPhone = (inv.customer_phone || '').includes(term)
-        if (!matchCode && !matchTable && !matchCustomer && !matchPhone) return false
-      }
-      return true
-    })
+    const term = searchTerm.toLocaleLowerCase('vi').trim()
+    return invoices.filter(invoice => (
+      (orderTypeFilter === 'all' || invoice.order_type === orderTypeFilter) &&
+      (paymentFilter === 'all' || invoice.payment_method === paymentFilter) &&
+      (!term || [invoice.code, invoice.table_name, invoice.customer_name, invoice.customer_phone]
+        .some(value => value?.toLocaleLowerCase('vi').includes(term)))
+    ))
   }, [invoices, orderTypeFilter, paymentFilter, searchTerm])
 
-  // Aggregated stats
-  const stats = useMemo(() => {
-    const totalCount = filteredInvoices.length
-    const totalRevenue = filteredInvoices.reduce((acc, curr) => acc + curr.total_vnd, 0)
-    const cashRevenue = filteredInvoices
-      .filter((i) => i.payment_method === 'cash')
-      .reduce((acc, curr) => acc + curr.total_vnd, 0)
-    const transferRevenue = filteredInvoices
-      .filter((i) => i.payment_method === 'bank_transfer')
-      .reduce((acc, curr) => acc + curr.total_vnd, 0)
-
-    return { totalCount, totalRevenue, cashRevenue, transferRevenue }
-  }, [filteredInvoices])
-
-  const handleOpenReceipt = (inv: AdminInvoiceItem) => {
-    setSelectedInvoice(inv)
-    setReceiptModalOpen(true)
-  }
-
-  if (isLoading && invoices.length === 0) {
-    return <AdminLoading variant="block" label="Đang đối soát dữ liệu hóa đơn..." />
-  }
+  const total = filteredInvoices.reduce((sum, invoice) => sum + invoice.total_vnd, 0)
+  const totals = [
+    ['Số hóa đơn', filteredInvoices.length], ['Tổng tiền hóa đơn', money(total)],
+    ...Object.entries(paymentLabels).map(([method, label]) => [label, money(filteredInvoices.reduce((sum, invoice) => sum + (invoice.payment_method === method ? invoice.total_vnd : 0), 0))]),
+  ]
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto animate-in fade-in duration-200">
-      {error && <p role="alert" className="text-rose-600">{error}</p>}
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            Hóa đơn & Xuất Bill
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Đối soát thu ngân, lưu trữ lịch sử thanh toán và in lại phiếu tính tiền
-          </p>
+          <h1 className="text-2xl font-bold text-slate-900">Hóa đơn</h1>
+          <p className="mt-1 text-sm text-slate-600">Tra cứu và in lại phiếu thanh toán.</p>
         </div>
-
-        <div className="flex items-center space-x-2.5">
-          <button
-            type="button"
-            disabled={isLoading || !!error}
-            onClick={() => downloadCsv('hoa-don.csv', [['Mã đơn', 'Thanh toán lúc', 'Phương thức', 'Tổng tiền'], ...filteredInvoices.map(i => [i.code, i.paid_at, i.payment_method, i.total_vnd])])}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Xuất CSV</span>
-          </button>
-        </div>
+        <button type="button" className="elera-btn-secondary min-h-11" disabled={loadedRange !== dateRange || Boolean(error) || filteredInvoices.length === 0}
+          onClick={() => downloadCsv('hoa-don.csv', [['Mã đơn', 'Thanh toán lúc', 'Phương thức', 'Tổng tiền'], ...filteredInvoices.map(invoice => [invoice.code, invoice.paid_at, paymentLabels[invoice.payment_method] || invoice.payment_method, invoice.total_vnd])])}>
+          <Download size={17} aria-hidden="true" /> Xuất CSV
+        </button>
       </div>
 
-      {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-2xs">
-          <span className="text-xs font-medium text-slate-500 block">Số lượng hóa đơn</span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 font-mono">
-              {stats.totalCount}
-            </span>
-            <span className="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
-              Đã thu tiền
-            </span>
-          </div>
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div role="group" aria-label="Khoảng thời gian hóa đơn" className="grid grid-cols-3 gap-2 sm:max-w-sm">
+          {dateRanges.map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={dateRange === value}
+              onClick={() => setDateRange(value)} className={`${dateRange === value ? 'elera-btn-primary' : 'elera-btn-secondary'} min-h-11`}>
+              {label}
+            </button>
+          ))}
         </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-2xs">
-          <span className="text-xs font-medium text-slate-500 block">Tổng thực thu</span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-blue-600 font-mono">
-              {stats.totalRevenue.toLocaleString('vi-VN')}đ
-            </span>
+        <label className="relative block">
+          <span className="sr-only">Tìm hóa đơn</span>
+          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input type="search" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Mã đơn, bàn, tên khách hoặc SĐT" className="elera-input min-h-11 w-full !pl-9" />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="min-w-0 text-sm font-medium text-slate-700">
+            <label htmlFor="invoice-order-type">Hình thức</label>
+            <select id="invoice-order-type" value={orderTypeFilter} onChange={e => setOrderTypeFilter(e.target.value)} className="elera-select mt-1 block min-h-11 w-full">
+              <option value="all">Tất cả</option>
+              {Object.entries(orderLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
           </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Chuyển khoản (QR)</span>
-            <CreditCard className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-slate-900 font-mono">
-              {stats.transferRevenue.toLocaleString('vi-VN')}đ
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Tiền mặt tại quầy</span>
-            <Banknote className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-slate-900 font-mono">
-              {stats.cashRevenue.toLocaleString('vi-VN')}đ
-            </span>
+          <div className="min-w-0 text-sm font-medium text-slate-700">
+            <label htmlFor="invoice-payment">Thanh toán</label>
+            <select id="invoice-payment" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value)} className="elera-select mt-1 block min-h-11 w-full">
+              <option value="all">Tất cả</option>
+              {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
           </div>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-2xs space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Search box */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm theo mã HĐ, tên khách, số bàn, số điện thoại..."
-              className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-            />
-          </div>
-
-          {/* Quick Date Toggles */}
-          <div className="inline-flex p-1 bg-slate-100/80 rounded-lg text-xs self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setDateRange('today')}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                dateRange === 'today' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Hôm nay
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateRange('yesterday')}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                dateRange === 'yesterday' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Hôm qua
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateRange('week')}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                dateRange === 'week' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              7 ngày qua
-            </button>
-          </div>
-        </div>
-
-        {/* Dropdown / Tag Filters */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-          <span className="text-slate-400 text-[11px] font-medium mr-1">Bộ lọc:</span>
-
-          {/* Channel Filter */}
-          <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-white">
-            <button
-              type="button"
-              onClick={() => setOrderTypeFilter('all')}
-              className={`px-2.5 py-1 text-[11px] font-medium transition ${
-                orderTypeFilter === 'all' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Tất cả kênh
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderTypeFilter('dine_in')}
-              className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-200 transition ${
-                orderTypeFilter === 'dine_in' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Tại bàn
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderTypeFilter('delivery')}
-              className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-200 transition ${
-                orderTypeFilter === 'delivery' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Giao hàng
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderTypeFilter('takeaway')}
-              className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-200 transition ${
-                orderTypeFilter === 'takeaway' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Mang đi
-            </button>
-          </div>
-
-          {/* Payment Method Filter */}
-          <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-white">
-            <button
-              type="button"
-              onClick={() => setPaymentFilter('all')}
-              className={`px-2.5 py-1 text-[11px] font-medium transition ${
-                paymentFilter === 'all' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Tất cả PTTT
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaymentFilter('bank_transfer')}
-              className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-200 transition ${
-                paymentFilter === 'bank_transfer' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Chuyển khoản QR
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaymentFilter('cash')}
-              className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-200 transition ${
-                paymentFilter === 'cash' ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Tiền mặt
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Invoices Table */}
-      <div className="bg-white border border-slate-200/80 rounded-xl shadow-2xs overflow-hidden">
-        {filteredInvoices.length === 0 ? (
-          <div className="py-16 text-center text-slate-400 bg-slate-50/40">
-            <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-xs font-semibold text-slate-600">Không tìm thấy hóa đơn nào</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Thử thay đổi từ khóa tìm kiếm hoặc điều kiện lọc
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-400 uppercase bg-slate-50/50">
-                  <th className="py-3 px-4 font-medium">Mã hóa đơn</th>
-                  <th className="py-3 px-4 font-medium">Thời gian</th>
-                  <th className="py-3 px-4 font-medium">Kênh / Vị trí</th>
-                  <th className="py-3 px-4 font-medium">Khách hàng</th>
-                  <th className="py-3 px-4 font-medium">Phương thức</th>
-                  <th className="py-3 px-4 font-medium">Món ăn</th>
-                  <th className="py-3 px-4 font-medium text-right">Tổng tiền</th>
-                  <th className="py-3 px-4 font-medium text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredInvoices.map((inv) => {
-                  const isDineIn = inv.order_type === 'dine_in'
-                  const isTransfer = inv.payment_method === 'bank_transfer'
-
-                  return (
-                    <tr key={inv.id} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3 px-4">
-                        <span className="font-mono font-bold text-slate-900 block">
-                          {inv.code}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {inv.cashier_name || 'Thu ngân'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600">
-                        <span className="block text-slate-800">
-                          {new Date(inv.paid_at).toLocaleTimeString('vi-VN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {new Date(inv.paid_at).toLocaleDateString('vi-VN')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="inline-flex items-center space-x-1 font-semibold text-slate-900">
-                          {isDineIn ? (
-                            <>
-                              <Armchair className="w-3.5 h-3.5 text-blue-600" />
-                              <span>{inv.table_name || 'Bàn chưa đặt'}</span>
-                            </>
-                          ) : inv.order_type === 'takeaway' ? (
-                            <>
-                              <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
-                              <span>Mang đi</span>
-                            </>
-                          ) : (
-                            <>
-                              <ShoppingBag className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Giao hàng</span>
-                            </>
-                          )}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="font-medium text-slate-800 block">
-                          {inv.customer_name || 'Khách lẻ'}
-                        </span>
-                        {inv.customer_phone && (
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {inv.customer_phone}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium ${
-                            isTransfer
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                          }`}
-                        >
-                          {isTransfer ? 'Chuyển khoản' : 'Tiền mặt'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <span>{inv.items.length} món</span>
-                        <p className="text-[10px] text-slate-400 truncate max-w-[150px]">
-                          {inv.items.map((i) => i.name).join(', ')}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900 text-right">
-                        {inv.total_vnd.toLocaleString('vi-VN')}đ
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReceipt(inv)}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-xs font-medium transition shadow-2xs"
-                        >
-                          <Printer className="w-3.5 h-3.5 text-slate-500" />
-                          <span>In bill</span>
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Printable Receipt Modal */}
-      <ReceiptModal
-        isOpen={receiptModalOpen}
-        onClose={() => setReceiptModalOpen(false)}
-        invoice={selectedInvoice}
-      />
+      {error ? <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+        <p>{error}</p><button type="button" className="elera-btn-secondary min-h-11" onClick={triggerRefresh}>Thử lại</button>
+      </div> : loadedRange !== dateRange ? <AdminLoading variant="block" label="Đang tải hóa đơn..." /> : <>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Tổng hóa đơn theo bộ lọc">
+          {totals.map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
+            <dt className="text-xs text-slate-600">{label}</dt>
+            <dd className="mt-1 break-words text-lg font-bold tabular-nums text-slate-900">{value}</dd>
+          </div>)}
+        </dl>
+        {filteredInvoices.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">
+          <FileText size={24} aria-hidden="true" className="mx-auto mb-2" />
+          <p className="text-sm">Không có hóa đơn phù hợp.</p>
+        </div> : <ul className="grid gap-3 sm:grid-cols-2" aria-label="Danh sách hóa đơn" aria-busy={isLoading}>
+          {filteredInvoices.map(invoice => (
+            <li key={invoice.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="break-all text-sm font-semibold text-slate-900">{invoice.code}</p>
+                  <p className="mt-1 text-xs text-slate-600">{paidAtFormatter.format(new Date(invoice.paid_at))}</p>
+                </div>
+                <p className="text-base font-bold tabular-nums text-slate-900">{money(invoice.total_vnd)}</p>
+              </div>
+              <p className="mt-3 break-words text-sm text-slate-800">{invoice.customer_name || invoice.table_name || 'Khách lẻ'}</p>
+              {invoice.customer_phone && <p className="mt-0.5 text-xs text-slate-600">{invoice.customer_phone}</p>}
+              <p className="mt-1 break-words text-xs text-slate-600">{orderLabels[invoice.order_type]}{invoice.customer_name && invoice.table_name ? ` · ${invoice.table_name}` : ''} · {invoice.items.reduce((sum, item) => sum + item.quantity, 0)} món</p>
+              {invoice.cashier_name && <p className="mt-1 break-words text-xs text-slate-600">Thu ngân {invoice.cashier_name}</p>}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-700"><CreditCard size={15} aria-hidden="true" /> {paymentLabels[invoice.payment_method] || 'Chưa ghi nhận'}</span>
+                <button type="button" aria-label={`Xem hóa đơn ${invoice.code}`} className="elera-btn-secondary min-h-11" onClick={() => setSelectedInvoice(invoice)}>Xem hóa đơn</button>
+              </div>
+            </li>
+          ))}
+        </ul>}
+      </>}
+      <ReceiptModal isOpen={Boolean(selectedInvoice)} invoice={selectedInvoice} onClose={() => setSelectedInvoice(null)} />
     </div>
   )
 }

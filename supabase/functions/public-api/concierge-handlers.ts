@@ -1,4 +1,5 @@
 import { understandTurn } from '../_shared/concierge/understanding/engine.ts'
+import { readEnv } from '../_shared/environment.ts'
 import { getCorsHeaders } from '../_shared/cors.ts'
 import { parseJsonBody } from '../_shared/request.ts'
 import { AppError } from '../_shared/errors.ts'
@@ -103,8 +104,27 @@ export async function handleConciergeRoutes({
           (flags.recommendation_disabled && parsed.data.message && understandTurn(parsed.data.message).intent === 'food')) {
         throw new ConciergeRuntimeError({ code: 'DEPENDENCY_UNAVAILABLE', message: 'Chức năng này đang tạm dừng. Bạn vẫn có thể chọn món trực tiếp từ thực đơn.' })
       }
-      await assertRateLimit(pool, { key: `concierge:${actor.userId ?? parsed.data.session?.session_id ?? parsed.data.resume_session?.session_id ?? sha256(`new-guest:${clientIp}`)}`,
-        limit: actor.userId || parsed.data.session || parsed.data.resume_session ? 30 : 120, windowSeconds: 60 })
+      if (actor.userId) {
+        await assertRateLimit(pool, {
+          key: `concierge:user:${actor.userId}`,
+          limit: 30,
+          windowSeconds: 60,
+        })
+      } else {
+        const guestIpHash = sha256(`guest:${clientIp}`)
+        if (!parsed.data.session && !parsed.data.resume_session) {
+          await assertRateLimit(pool, {
+            key: `concierge:guest-new-ip:${guestIpHash}`,
+            limit: 15,
+            windowSeconds: 60,
+          })
+        }
+        await assertRateLimit(pool, {
+          key: `concierge:guest-ip:${guestIpHash}`,
+          limit: 30,
+          windowSeconds: 60,
+        })
+      }
       const execute = (onActivity?: Parameters<typeof processConciergeTurn>[2]['onActivity'],
         onReady?: Parameters<typeof processConciergeTurn>[2]['onReady'], signal?: AbortSignal) => processConciergeTurn(
         parsed.data, { authenticated_user_id: actor.userId || null }, {
@@ -117,7 +137,7 @@ export async function handleConciergeRoutes({
       ) {
         headers.set('Content-Type', 'text/event-stream; charset=utf-8')
         headers.set('Cache-Control', 'no-store, no-transform')
-        const version = req.headers.get('x-concierge-stream-version') === '2' && process.env.CONCIERGE_STREAM_V2_DISABLED !== 'true' ? 2 : 1
+        const version = req.headers.get('x-concierge-stream-version') === '2' && readEnv('CONCIERGE_STREAM_V2_DISABLED') !== 'true' ? 2 : 1
         const stream = createConciergeStream({ requestId, version, signal: req.signal,
           execute: callbacks => execute(callbacks.onActivity, callbacks.onReady, callbacks.signal),
           error: error => {

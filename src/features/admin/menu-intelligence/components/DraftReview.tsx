@@ -8,7 +8,7 @@ interface Props {
   itemId: string
   itemName: string
   current: { mealRole: string; serving: string; spice: string; taste: string; pairing: string }
-  onApplied: () => Promise<void>
+  onApplied: (result: AcceptDraftResult) => Promise<void>
   notify: (text: string, type: 'success' | 'error') => void
 }
 
@@ -41,12 +41,16 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
   const active = drafts.find((d) => d.id === activeId) ?? null
 
   const refresh = async () => {
+    setIsWorking(true)
     try {
-      const list = await listDrafts(itemId)
-      setDrafts(list.filter((d) => d.status === 'pending'))
-      if (list.length && !activeId) setActiveId(list[0].id)
+      const pending = (await listDrafts(itemId)).filter((draft) => draft.status === 'pending')
+      setDrafts(pending)
+      setActiveId(pending.some((draft) => draft.id === activeId) ? activeId : pending[0]?.id ?? null)
+      if (!pending.length) notify('Chưa có bản nháp đang chờ duyệt', 'success')
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Không tải được bản nháp', 'error')
+    } finally {
+      setIsWorking(false)
     }
   }
 
@@ -77,11 +81,11 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
     setIsWorking(true)
     try {
       const result = await acceptDraft(active.id, only)
-      setLastResult(result)
       setDrafts((prev) => prev.filter((d) => d.id !== active.id))
-      setActiveId(null)
+      setActiveId(drafts.find((draft) => draft.id !== active.id)?.id ?? null)
       notify('Đã áp dụng các phần đã chọn', 'success')
-      await onApplied()
+      await onApplied(result)
+      setLastResult(result)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Áp dụng thất bại', 'error')
     } finally {
@@ -95,7 +99,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
     try {
       await rejectDraft(active.id)
       setDrafts((prev) => prev.filter((d) => d.id !== active.id))
-      setActiveId(null)
+      setActiveId(drafts.find((draft) => draft.id !== active.id)?.id ?? null)
       notify('Đã từ chối bản nháp', 'success')
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Từ chối thất bại', 'error')
@@ -112,12 +116,12 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
 
   return (
     <div className="rounded-xl border border-[#e2e3e3] bg-white p-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-[#171a17]">Gợi ý AI cho “{itemName}”</h3>
         <div className="flex gap-2">
           <button
             type="button"
-            className="rounded-lg border border-[#e2e3e3] px-3 py-1.5 text-xs font-semibold"
+            className="min-h-11 rounded-lg border border-[#e2e3e3] px-3 py-1.5 text-xs font-semibold"
             disabled={isWorking}
             onClick={() => void refresh()}
           >
@@ -125,11 +129,11 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
           </button>
           <button
             type="button"
-            className="rounded-lg bg-[#2b2e2c] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-[#2b2e2c] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             disabled={isWorking}
             onClick={() => void generate()}
           >
-            {isWorking ? 'Đang tạo…' : 'Tạo gợi ý AI'}
+            Tạo gợi ý AI
           </button>
         </div>
       </div>
@@ -137,7 +141,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
       {drafts.length > 1 && (
         <select
           aria-label="Chọn bản nháp"
-          className="mt-3 w-full rounded-lg border border-[#e2e3e3] px-2 py-1.5 text-sm"
+          className="mt-3 min-h-11 w-full rounded-lg border border-[#e2e3e3] px-2 py-1.5 text-sm"
           value={activeId ?? ''}
           onChange={(e) => setActiveId(e.target.value)}
         >
@@ -191,10 +195,13 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
             </label>
           </div>
 
-          <div className="mt-3 flex gap-2">
+          <p className="mt-3 text-xs text-[#5c5e5c]">
+            Lưu các chỉnh sửa đang làm ở phần đã chọn trước khi áp dụng gợi ý.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="min-h-11 rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               disabled={isWorking}
               onClick={() => void accept()}
             >
@@ -202,7 +209,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
             </button>
             <button
               type="button"
-              className="rounded-lg border border-[#e2e3e3] px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-[#e2e3e3] px-4 py-2 text-sm font-semibold disabled:opacity-50"
               disabled={isWorking}
               onClick={() => void reject()}
             >

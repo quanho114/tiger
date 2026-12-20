@@ -35,6 +35,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   // Internal Note state
   const [internalNote, setInternalNote] = useState<string>('')
   const [isSavingNote, setIsSavingNote] = useState<boolean>(false)
+  const [noteConflict, setNoteConflict] = useState(false)
 
   // Transition reason dialog
   const [reasonModal, setReasonModal] = useState<{
@@ -52,13 +53,17 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   const [paymentReason, setPaymentReason] = useState<string>('')
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false)
 
-  const loadOrderDetail = useCallback(async () => {
+  const loadOrderDetail = useCallback(async (conflictMessage?: string, preserveNote = false) => {
     try {
       setIsLoading(true)
       setErrorMessage(null)
       const res = await adminApi.get<AdminOrderDetail>(`/orders/${orderId}`)
       setDetail(res.data)
-      setInternalNote(res.data.order.internal_note || '')
+      if (!preserveNote) {
+        setInternalNote(res.data.order.internal_note || '')
+        setNoteConflict(false)
+      }
+      if (conflictMessage) setErrorMessage(conflictMessage)
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Không thể tải chi tiết đơn hàng')
     } finally {
@@ -71,7 +76,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   }, [loadOrderDetail])
 
   const handleSaveInternalNote = async () => {
-    if (!detail) return
+    if (!detail || isLoading || isSubmitting || isProcessingPayment || isSavingNote) return
     setIsSavingNote(true)
     setErrorMessage(null)
     setSuccessMessage(null)
@@ -90,8 +95,8 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
       onOrderUpdated()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        setErrorMessage('⚠️ Xung đột phiên bản: Đơn hàng đã được chỉnh sửa từ phiên làm việc khác. Đang tải lại dữ liệu...')
-        await loadOrderDetail()
+        setNoteConflict(true)
+        await loadOrderDetail('Đơn đã được cập nhật ở phiên khác. Đối chiếu ghi chú bên dưới trước khi lưu lại.', true)
       } else {
         setErrorMessage(err instanceof Error ? err.message : 'Lỗi lưu ghi chú nội bộ')
       }
@@ -101,7 +106,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   }
 
   const handleExecutePayment = async () => {
-    if (!detail || !paymentModal) return
+    if (!detail || !paymentModal || isLoading || isSubmitting || isProcessingPayment || isSavingNote) return
     if (
       (paymentModal.event === 'refunded' || paymentModal.event === 'corrected') &&
       !paymentReason.trim()
@@ -145,8 +150,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         if (err.code === 'VERSION_CONFLICT') {
-          setErrorMessage('⚠️ Xung đột phiên bản: Đơn hàng đã được cập nhật từ phiên làm việc khác. Đang tải lại...')
-          await loadOrderDetail()
+          await loadOrderDetail('Đơn đã được cập nhật ở phiên khác. Kiểm tra thông tin mới trước khi ghi nhận thanh toán.')
         } else {
           setErrorMessage(err.message)
         }
@@ -159,7 +163,13 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   }
 
   const handleExecuteTransition = async (targetStatus: OrderStatus, reason?: string) => {
-    if (!detail) return
+    if (!detail || isLoading || isSubmitting || isProcessingPayment || isSavingNote) return
+
+    const cleanReason = reason?.trim()
+    if ((targetStatus === 'cancelled' || targetStatus === 'rejected') && !cleanReason) {
+      setErrorMessage('Nhập lý do hủy hoặc từ chối đơn.')
+      return
+    }
 
     if (
       (targetStatus === 'cancelled' || targetStatus === 'rejected') &&
@@ -179,7 +189,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
       await adminApi.post(`/orders/${detail.order.id}/transition`, {
         target_status: targetStatus,
         expected_version: detail.order.version,
-        reason: reason || undefined,
+        reason: cleanReason || undefined,
       })
 
       setSuccessMessage(`Đã chuyển trạng thái đơn sang "${targetStatus}" thành công.`)
@@ -190,8 +200,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         if (err.code === 'VERSION_CONFLICT') {
-          setErrorMessage('⚠️ Xung đột phiên bản: Đơn này vừa được cập nhật bởi một người khác. Vui lòng kiểm tra lại trạng thái mới nhất.')
-          await loadOrderDetail()
+          await loadOrderDetail('Đơn vừa được cập nhật ở phiên khác. Kiểm tra trạng thái mới trước khi thử lại.')
         } else if (err.code === 'PAYMENT_REQUIRED') {
           setErrorMessage('❌ Không thể hoàn thành đơn: Đơn hàng chưa thanh toán.')
         } else if (err.code === 'PAID_ORDER_NOT_REFUNDED') {
@@ -221,6 +230,9 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
       )
     }
 
+    const awaitingMutation = isSubmitting || isLoading || isSavingNote || isProcessingPayment
+    const isPaid = payment_status === 'paid'
+
     return (
       <div className="flex flex-wrap items-center gap-2">
         {status === 'pending' && (
@@ -228,7 +240,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             <button
               type="button"
               onClick={() => handleExecuteTransition('confirmed')}
-              disabled={isSubmitting}
+              disabled={awaitingMutation}
               className="elera-btn-accent shadow-xs disabled:opacity-50"
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -242,7 +254,8 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                   title: 'Từ chối đơn hàng',
                 })
               }
-              disabled={isSubmitting}
+              disabled={awaitingMutation || isPaid}
+              title={isPaid ? 'Hoàn tiền trước khi từ chối đơn' : undefined}
               className="elera-btn-secondary text-rose-700 hover:text-rose-800 hover:bg-rose-50 border-rose-200 shadow-2xs"
             >
               <XCircle className="w-4 h-4" />
@@ -252,37 +265,15 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
         )}
 
         {status === 'confirmed' && (
-          <>
-            <button
-              type="button"
-              onClick={() => handleExecuteTransition('preparing')}
-              disabled={isSubmitting}
-              className="elera-btn-primary shadow-xs disabled:opacity-50"
-            >
-              <ChefHat className="w-4 h-4" />
-              <span>Chuyển bếp chế biến</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setReasonModal({
-                  targetStatus: 'cancelled',
-                  title: 'Hủy đơn hàng',
-                })
-              }
-              disabled={isSubmitting || payment_status === 'paid'}
-              className="elera-btn-secondary text-rose-700 hover:text-rose-800 hover:bg-rose-50 border-rose-200 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
-              title={payment_status === 'paid' ? 'Đơn đã thanh toán, phải hoàn tiền trước khi hủy' : undefined}
-            >
-              <Ban className="w-3.5 h-3.5" />
-              <span>Hủy đơn</span>
-            </button>
-            {payment_status === 'paid' && (
-              <span className="text-[11px] text-rose-600 font-medium">
-                Đơn đã thanh toán, phải hoàn tiền trước khi hủy
-              </span>
-            )}
-          </>
+          <button
+            type="button"
+            onClick={() => handleExecuteTransition('preparing')}
+            disabled={awaitingMutation}
+            className="elera-btn-primary shadow-xs disabled:opacity-50"
+          >
+            <ChefHat className="w-4 h-4" />
+            <span>Chuyển bếp chế biến</span>
+          </button>
         )}
 
         {status === 'preparing' && (
@@ -291,7 +282,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleExecuteTransition('served')}
-                disabled={isSubmitting}
+                disabled={awaitingMutation}
                 className="elera-btn-accent shadow-xs disabled:opacity-50"
               >
                 <Armchair className="w-4 h-4" />
@@ -308,7 +299,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExecuteTransition('completed')}
-                  disabled={isSubmitting || payment_status !== 'paid'}
+                  disabled={awaitingMutation || !isPaid}
                   className="elera-btn-accent shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
                   title={payment_status !== 'paid' ? 'Chưa thanh toán' : 'Bàn giao cho khách, hoàn thành đơn mang đi'}
                 >
@@ -320,13 +311,29 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleExecuteTransition('delivering')}
-                disabled={isSubmitting}
+                disabled={awaitingMutation}
                 className="elera-btn-primary shadow-xs disabled:opacity-50"
               >
                 <Truck className="w-4 h-4" />
                 <span>Bắt đầu giao hàng (Shipper)</span>
               </button>
             )}
+          </>
+        )}
+
+        {(status === 'confirmed' || status === 'preparing') && (
+          <>
+            <button
+              type="button"
+              onClick={() => setReasonModal({ targetStatus: 'cancelled', title: 'Hủy đơn hàng' })}
+              disabled={awaitingMutation || isPaid}
+              className="elera-btn-secondary text-rose-700 hover:bg-rose-50 border-rose-200 disabled:opacity-50"
+              title={isPaid ? 'Đơn đã thanh toán, phải hoàn tiền trước khi hủy' : undefined}
+            >
+              <Ban className="size-4" aria-hidden="true" />
+              Hủy đơn
+            </button>
+            {isPaid && <p className="text-xs text-rose-700">Đơn đã thanh toán, phải hoàn tiền trước khi hủy.</p>}
           </>
         )}
 
@@ -342,7 +349,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             <button
               type="button"
               onClick={() => handleExecuteTransition('completed')}
-              disabled={isSubmitting || payment_status !== 'paid'}
+              disabled={awaitingMutation || !isPaid}
               className="elera-btn-accent shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
               title={payment_status !== 'paid' ? 'Chưa thanh toán' : 'Hoàn thành đơn hàng'}
             >
@@ -418,12 +425,12 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 font-sans">
-      <div className="bg-white border border-[#e2e3e3] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden elera-animate-modal">
+    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6 font-sans">
+      <div role="dialog" aria-modal="true" aria-labelledby="admin-order-title" inert={Boolean(paymentModal || reasonModal)} className="bg-white border border-[#e2e3e3] rounded-t-2xl sm:rounded-2xl w-full max-w-4xl max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden elera-animate-modal">
         {/* Modal Header */}
-        <div className="px-6 py-4 bg-[#faf9f7] border-b border-[#e2e3e3] flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <h2 className="text-lg font-bold text-[#171a17]">
+        <div className="px-4 sm:px-6 py-3 bg-[#faf9f7] border-b border-[#e2e3e3] flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h2 id="admin-order-title" className="text-base sm:text-lg font-bold text-[#171a17] wrap-anywhere">
               {`Chi tiết đơn hàng ${detail ? detail.order.code : 'Đang tải...'}`}
             </h2>
             {detail && (
@@ -436,14 +443,14 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng chi tiết đơn hàng"
-            className="elera-icon-btn w-8 h-8 rounded-lg"
+            className="elera-icon-btn min-h-11 min-w-11 shrink-0 rounded-lg"
           >
             <X className="w-4 h-4 text-[#787979]" />
           </button>
         </div>
 
         {/* Modal Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {isLoading && !detail && (
             <div className="py-20 flex flex-col items-center justify-center text-[#787979]">
               <div className="w-8 h-8 border-2 border-[#7cd56e] border-t-transparent rounded-full animate-spin mb-3" />
@@ -451,14 +458,17 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             </div>
           )}
 
-          {errorMessage && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
+          {errorMessage && !paymentModal && !reasonModal && (
+            <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
               {errorMessage}
             </div>
           )}
+          {errorMessage && !detail && !isLoading && (
+            <button type="button" className="elera-btn-secondary" onClick={() => void loadOrderDetail()}>Thử lại</button>
+          )}
 
           {successMessage && (
-            <div className="p-3.5 bg-[#e4f7c6] border border-[#c4e899] rounded-xl text-xs text-[#3e6300] font-medium">
+            <div role="status" className="p-3.5 bg-[#e4f7c6] border border-[#c4e899] rounded-xl text-xs text-[#3e6300] font-medium">
               {successMessage}
             </div>
           )}
@@ -603,18 +613,25 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                 {/* Internal Staff Note */}
                 <div className="bg-white p-4 rounded-xl border border-[#e2e3e3] shadow-xs space-y-2 flex flex-col justify-between">
                   <div>
-                    <h4 className="font-bold text-[#787979] text-[11px] uppercase tracking-wider">
+                    <label htmlFor="admin-order-internal-note" className="block font-bold text-[#787979] text-[11px] uppercase tracking-wider">
                       Ghi chú nội bộ (Bếp &amp; Quản lý)
-                    </h4>
+                    </label>
                     <p className="text-[11px] text-[#787979] mt-0.5">
-                      Khách không nhìn thấy ghi chú này. Có kiểm tra phiên bản concurrency.
+                      Chỉ bếp và quản lý thấy ghi chú này.
                     </p>
+                    {noteConflict && (
+                      <p className="mt-2 wrap-anywhere rounded-lg bg-amber-50 p-2 text-sm whitespace-pre-wrap text-amber-900">
+                        <strong>Ghi chú trên hệ thống</strong>{'\n'}{detail.order.internal_note || 'Chưa có ghi chú.'}
+                      </p>
+                    )}
                     <textarea
+                      id="admin-order-internal-note"
                       rows={3}
                       value={internalNote}
+                      disabled={isSavingNote}
                       onChange={(e) => setInternalNote(e.target.value)}
                       placeholder="VD: Khách dặn làm ít cay, đã xin lỗi vì bàn chờ lâu..."
-                      className="mt-2 w-full p-2.5 bg-[#faf9f7] border border-[#d2d2d2] rounded-xl text-xs text-[#171a17] placeholder-[#787979] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 focus:border-[#7cd56e]"
+                      className="mt-2 w-full p-2.5 bg-[#faf9f7] border border-[#d2d2d2] rounded-xl text-base text-[#171a17] placeholder-[#787979] focus:outline-none focus:ring-2 focus:ring-[#7cd56e]/40 focus:border-[#7cd56e]"
                     />
                   </div>
                   <div className="flex justify-end pt-2">
@@ -766,8 +783,9 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
       {/* Payment Dialog Modal */}
       {paymentModal && (
         <div className="fixed inset-0 z-60 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#e2e3e3] rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4 elera-animate-modal">
-            <h3 className="text-sm font-bold text-[#171a17] uppercase">{paymentModal.title}</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="admin-payment-title" className="bg-white border border-[#e2e3e3] rounded-2xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4 elera-animate-modal">
+            <h3 id="admin-payment-title" className="text-sm font-bold text-[#171a17]">{paymentModal.title}</h3>
+            {errorMessage && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{errorMessage}</p>}
 
             {paymentModal.event === 'paid' && (
               <div>
@@ -778,6 +796,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
+                    aria-pressed={paymentMethod === 'cash'}
                     className={`py-2 px-3 text-xs font-semibold rounded-xl border text-center transition ${
                       paymentMethod === 'cash'
                         ? 'bg-[#2b2e2c] text-white border-[#2b2e2c] shadow-xs'
@@ -789,6 +808,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('bank_transfer')}
+                    aria-pressed={paymentMethod === 'bank_transfer'}
                     className={`py-2 px-3 text-xs font-semibold rounded-xl border text-center transition ${
                       paymentMethod === 'bank_transfer'
                         ? 'bg-[#2b2e2c] text-white border-[#2b2e2c] shadow-xs'
@@ -802,12 +822,13 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             )}
 
             <div>
-              <label className="text-xs text-[#5c5e63] block font-medium mb-1">
+              <label htmlFor="admin-payment-reason" className="text-sm text-[#5c5e63] block font-medium mb-1">
                 {paymentModal.event === 'paid'
                   ? 'Ghi chú thanh toán (tùy chọn):'
                   : 'Lý do bắt buộc:'}
               </label>
               <input
+                id="admin-payment-reason"
                 type="text"
                 autoFocus
                 value={paymentReason}
@@ -829,6 +850,7 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
                 onClick={() => {
                   setPaymentModal(null)
                   setPaymentReason('')
+                  setErrorMessage(null)
                 }}
                 disabled={isProcessingPayment}
                 className="elera-btn-secondary h-8 px-3 text-xs"
@@ -857,12 +879,12 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
       {/* Reason Dialog Modal */}
       {reasonModal && (
         <div className="fixed inset-0 z-60 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#e2e3e3] rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-3 elera-animate-modal">
-            <h3 className="text-sm font-bold text-[#171a17] uppercase">{reasonModal.title}</h3>
-            <p className="text-xs text-[#787979]">
-              Vui lòng nhập lý do để lưu vào lịch sử kiểm toán của quán:
-            </p>
+          <div role="dialog" aria-modal="true" aria-labelledby="admin-transition-title" className="bg-white border border-[#e2e3e3] rounded-2xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl space-y-3 elera-animate-modal">
+            <h3 id="admin-transition-title" className="text-sm font-bold text-[#171a17]">{reasonModal.title}</h3>
+            {errorMessage && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{errorMessage}</p>}
+            <label htmlFor="admin-transition-reason" className="text-sm text-[#5c5e63]">Lý do</label>
             <input
+              id="admin-transition-reason"
               type="text"
               autoFocus
               value={transitionReason}
@@ -873,7 +895,12 @@ export const AdminOrderDetailModal: FC<AdminOrderDetailModalProps> = ({
             <div className="mt-4 flex justify-end space-x-2 pt-2 border-t border-[#e2e3e3]">
               <button
                 type="button"
-                onClick={() => setReasonModal(null)}
+                onClick={() => {
+                  setReasonModal(null)
+                  setTransitionReason('')
+                  setErrorMessage(null)
+                }}
+                disabled={isSubmitting}
                 className="elera-btn-secondary h-8 px-3 text-xs"
               >
                 Hủy bỏ

@@ -39,6 +39,21 @@ describe('hero food carousel', () => {
     hidden.mockRestore();
   });
 
+  it('stays paused across repeated taps and focus moves within pagination', () => {
+    render(<HeroFoodCarousel />);
+    const first = screen.getByLabelText('Show dish 1');
+    const second = screen.getByLabelText('Show dish 2');
+    act(() => first.focus());
+    fireEvent.pointerDown(first, { pointerType: 'touch' });
+    fireEvent.click(first);
+    tick(); active(1);
+    act(() => second.focus());
+    fireEvent.click(second);
+    tick(); active(2);
+    act(() => second.blur());
+    tick(); active(3);
+  });
+
   it.each(['mouse', 'touch'])('supports %s dragging without treating scrolling or clicks as swipes', pointerType => {
     const { container } = render(<HeroFoodCarousel />);
     const stage = container.querySelector('.hero-food-stage')!;

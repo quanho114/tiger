@@ -5,13 +5,11 @@
   inset: auto 0 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 8px env(safe-area-inset-bottom);
   border-radius: 0;
-  background: #fffdf9f5;
+  background: #fff;
   box-shadow: 0 -6px 28px #18345c0a, 0 -1px 0 #18345c08;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
 }
 
 .tiger-bottom-nav__item {
@@ -81,6 +79,11 @@
 
 @media (hover: hover) {
   .tiger-bottom-nav__item:hover { color: var(--tab-ink); }
+}
+
+@media (max-width: 319px) {
+  .tiger-bottom-nav { padding-inline: 2px; }
+  .tiger-bottom-nav__item { font-size: 10px; }
 }
 
 @media (min-width: 768px) {

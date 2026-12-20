@@ -1,9 +1,9 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useCart } from '@/features/cart';
 import { useAuth } from '@/features/auth';
 import './MobileBottomNav.css';
 
-type TabIconName = 'home' | 'menu' | 'cart' | 'account';
+type TabIconName = 'home' | 'menu' | 'cart' | 'reservation' | 'account';
 
 /** Tiger's own 28px icon set: rounded strokes and warm selected details. */
 function TabIcon({ name, active }: { name: TabIconName; active: boolean }) {
@@ -28,6 +28,12 @@ function TabIcon({ name, active }: { name: TabIconName; active: boolean }) {
         <path className="tiger-bottom-nav__accent" d="m10 15 2 2m1-3 2 2m1-3 2 2" />
         <path className="tiger-bottom-nav__detail" d="M11 20h6" />
       </>}
+      {name === 'reservation' && <>
+        <rect x="4.5" y="5.5" width="19" height="18.5" rx="4" fill={surface} />
+        <path className="tiger-bottom-nav__accent" d="M9 3.5v5m10-5v5" />
+        <path className="tiger-bottom-nav__detail" d="M5 11.5h18" />
+        <path className="tiger-bottom-nav__accent" d="m9.5 17.5 2.6 2.6 6-6" />
+      </>}
       {name === 'account' && <>
         <circle className="tiger-bottom-nav__accent" cx="14" cy="9" r="4.5" fill={surface} />
         <path d="M5.5 24v-1.5a8.5 8.5 0 0 1 17 0V24Z" fill={surface} />
@@ -43,6 +49,7 @@ export function MobileBottomNav() {
   const { role, user, isLoading } = useAuth();
   const { pathname } = useLocation();
   const cartActive = pathname === '/cart' || isCartOpen;
+  const reservationActive = !isCartOpen && /^\/reservations?\/*$/.test(pathname);
   const accountActive = !isCartOpen && (pathname === '/login' || pathname === '/account' || pathname.startsWith('/account/'));
   const menuActive = !isCartOpen && (pathname === '/menu' || pathname === '/thuc-don');
 
@@ -66,6 +73,11 @@ export function MobileBottomNav() {
         </span>
         <span>Giỏ hàng</span>
       </NavLink>
+      <Link to="/reservation" className="tiger-bottom-nav__item" data-active={reservationActive}
+        aria-current={reservationActive ? 'page' : undefined}>
+        <span className="tiger-bottom-nav__icon"><TabIcon name="reservation" active={reservationActive} /></span>
+        <span>Đặt bàn</span>
+      </Link>
       <NavLink to={role === 'admin' ? '/admin' : !isLoading && !user ? '/login?returnTo=%2Faccount' : '/account'}
         className="tiger-bottom-nav__item" data-active={accountActive}>
         <span className="tiger-bottom-nav__icon"><TabIcon name="account" active={accountActive} /></span>

@@ -1,5 +1,5 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AdminLayout } from '@/features/admin/layout/AdminLayout'
 
@@ -9,20 +9,6 @@ vi.mock('@/features/auth', () => ({
 vi.mock('@/shared/lib/api/client', () => ({
   adminApi: { get: vi.fn().mockResolvedValue({ data: {} }) },
 }))
-
-let desktop = false
-let onBreakpointChange: (() => void) | undefined
-
-beforeEach(() => {
-  desktop = false
-  onBreakpointChange = undefined
-  vi.stubGlobal('matchMedia', () => ({
-    get matches() { return desktop },
-    addEventListener: (_: string, listener: () => void) => { onBreakpointChange = listener },
-    removeEventListener: vi.fn(),
-  }))
-})
-afterEach(() => vi.unstubAllGlobals())
 
 function renderAdmin() {
   render(
@@ -54,19 +40,18 @@ describe('Admin tablet navigation', () => {
   it('closes the drawer after choosing a destination', async () => {
     renderAdmin()
     fireEvent.click(screen.getByRole('button', { name: 'Mở menu quản trị' }))
-    fireEvent.click(screen.getByRole('link', { name: /Đơn hàng/ }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu quản trị' })).getByRole('link', { name: /Đơn hàng/ }))
     expect(await screen.findByText('Orders test')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mở menu quản trị' })).toHaveAttribute('aria-expanded', 'false')
     expect(document.body.style.overflow).toBe('')
   })
 
-  it('releases the scroll lock when switching to the desktop layout', async () => {
+  it('marks the active dock destination after navigation', async () => {
     renderAdmin()
-    fireEvent.click(screen.getByRole('button', { name: 'Mở menu quản trị' }))
-    desktop = true
-    // A real MediaQueryList emits change when the desktop breakpoint is crossed.
-    act(() => onBreakpointChange?.())
-    expect(document.body.style.overflow).toBe('')
-    expect(screen.getByRole('button', { name: 'Mở menu quản trị' })).toHaveAttribute('aria-expanded', 'false')
+    const dock = within(screen.getByRole('navigation', { name: 'Điều hướng quản trị' }))
+    expect(dock.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(dock.getByRole('link', { name: 'Đơn hàng' }))
+    expect(await screen.findByText('Orders test')).toBeInTheDocument()
+    expect(dock.getByRole('link', { name: 'Đơn hàng' })).toHaveAttribute('aria-current', 'page')
   })
 })

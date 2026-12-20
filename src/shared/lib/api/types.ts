@@ -14,13 +14,15 @@ export class ApiError extends Error {
   public readonly status: number
   public readonly requestId: string
   public readonly fieldErrors?: Record<string, string[]>
+  public readonly retryAfterSeconds?: number
 
   constructor(
     code: string,
     message: string,
     status: number,
     requestId: string,
-    fieldErrors?: Record<string, string[]>
+    fieldErrors?: Record<string, string[]>,
+    retryAfterSeconds?: number
   ) {
     super(message)
     this.name = 'ApiError'
@@ -28,6 +30,7 @@ export class ApiError extends Error {
     this.status = status
     this.requestId = requestId
     this.fieldErrors = fieldErrors
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
