@@ -14,7 +14,7 @@ export async function handleRefresh(scope: TurnScope): Promise<void> {
 
 export async function handleConversation(scope: TurnScope): Promise<void> {
   const prompt = scope.request.action?.type === 'open_conversation'
-    ? 'Chào khách ngắn gọn dựa trên trang hiện tại và hỏi một câu hữu ích; không tự suy đoán thông tin cá nhân.'
+    ? 'Chào khách ngắn gọn dựa trên trang hiện tại theo cách tự nhiên, không cần đặt câu hỏi; không tự suy đoán thông tin cá nhân.'
     : (scope.request.message ?? '')
   await scope.helpers.modelConversation(prompt)
 }

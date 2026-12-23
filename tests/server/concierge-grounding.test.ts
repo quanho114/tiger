@@ -440,6 +440,19 @@ it('keeps a no-spice constraint through a later recommendation', async () => {
   expect(later.result.cards).toEqual([])
 })
 
+it.each(['Alo alo!', 'Ê Tiger', 'Có ai ở đây không?'])('recognizes %s as a greeting', message => {
+  expect(classifyConciergeTurn(message)).toBe('greeting')
+  expect(classifyConciergeTurn(message + ' gợi ý món gà')).toBe('food')
+})
+
+it.each([['tư vấn tôi món gà xem', false], ['Gợi ý món gà', false], ['Gợi ý món gà dưới 150k', true], ['Gợi ý món gà giá rẻ', true]] as const)('limits suggestions for %s', async (message, price) => {
+  const items = ['Gà nướng', 'Bò nướng'].map(name => ({ category_name: 'Gà & Bò', id: crypto.randomUUID(), name, price_vnd: 100000, is_available: true, allow_dine_in: true }))
+  const record = { ...emptyConciergeSession(), actor: { authenticated_user_id: null }, session_id: crypto.randomUUID(), state_version: 1 } as ConciergeV2SessionRecord
+  const llm = testModel(async () => ({ reply_text: '', tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+  const { result } = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message }, record, menuPool(items), llm)
+  expect(result.cards).toMatchObject([{ type: 'draft_suggestion', show_price: price, item: { name: 'Gà nướng' } }])
+})
+
 it('builds a priced meal plan and applies it only after explicit acceptance', async () => {
   const mainId = '10000000-0000-0000-0000-000000000001'
   const sideId = '10000000-0000-0000-0000-000000000002'
@@ -473,6 +486,9 @@ it('builds a priced meal plan and applies it only after explicit acceptance', as
   const suggestion = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message: 'Gợi ý mâm cho 4 người ngân sách 400k' }, record, pool, llm)
   const card = suggestion.result.cards.find(value => value.type === 'meal_plan')
   expect(card).toBeDefined()
+  const group = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message: 'Gợi ý mâm cho 4 người' }, record, pool, llm)
+  expect(group.result.cards).toMatchObject([{ type: 'meal_plan', show_price: false }])
+  expect(card?.show_price).toBe(true)
   expect(card?.subtotal_vnd).toBe(360000)
   expect(card?.lines.map(line => line.quantity)).toEqual([2, 1])
   expect(suggestion.next.draft).toBeNull()

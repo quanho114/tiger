@@ -138,10 +138,17 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
     const namedItem = namedMenuQuery(message)
     const replacement = scope.next.pending_items?.length
       ? /^(?:doi|thay)\s+mon\s+(.+?)(?:\s+(?:di|nhe|nha))?$/.exec(text) : null
-    const selection = viewedItem ? [viewedItem] : replacement ? scope.catalog : namedItem
+    const selection = viewedItem ? [viewedItem] : replacement ? scope.catalog : namedItem && namedItem !== 'cay'
       ? scope.catalog.filter((item) => normalizeIntent(`${item.name} ${item.category_name ?? ''} ${(item.tags ?? []).join(' ')}`).includes(namedItem))
       : matches.length ? matches : scope.catalog
-    const candidates = await retrieveMenuCandidates(selection, { query: query.slice(0, 200),
+    // Apply explicit food preferences before ranking to avoid unrelated filler cards.
+    const protein = replacement || /\b(?:khong an|di ung|tranh|kieng|bo qua)\b/.test(text) ? undefined : /\b(?:mon|tu|an|thit) (ga|bo|heo|lon|tom|muc|vit|ca)\b/.exec(text)?.[1]
+    const wantsSpicy = /\b(?:mon|an|thich|vi) cay\b/.test(text) && !/\b(?:khong|dung|tranh|kieng|di ung)\b/.test(text)
+    const relevant = selection.filter(item => {
+      const words = normalizeIntent([item.name, ...(item.tags ?? [])].join(' ')).split(' ')
+      return (!protein || words.includes(protein)) && (!wantsSpicy || (item.spice_level ?? 0) > 0)
+    })
+    const candidates = await retrieveMenuCandidates(relevant, { query: query.slice(0, 200),
       limit: isRecommend ? 8 : Math.min(search?.limit ?? 4, 4),
       category_id: search?.category_id,
       diversify_categories: isRecommend,

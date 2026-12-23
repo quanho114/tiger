@@ -33,6 +33,7 @@ export function namedMenuQuery(message: string): string | null {
 
 export function classifyConciergeTurn(message: string, hasPendingSuggestion = false): ConciergeTurnIntent {
   const text = normalizeIntent(message).replace(/[,;:]+$/g, '').trim()
+  if (/^(?:alo alo|e tiger|tiger oi|co ai (?:o day |truc )?(?:khong|k))$/.test(text)) return 'greeting'
   if (/^(?:(?:xin )?chao(?: buoi (?:sang|trua|chieu|toi))?(?: (?:ban|shop|ad|admin|tiger|nha hang|em|anh|chi|moi nguoi|ca nha|bac|bot))?(?: (?:a|oi|nhe|nha|ne|nhen|nhi|nh1|nhe1|nha1|a1|ha|he))?|(?:hi|hello|hey|alo|good (?:morning|afternoon|evening))(?: (?:ban|shop|ad|admin|tiger|nha hang|em|anh|chi|moi nguoi|ca nha|bac|bot))?(?: (?:a|oi|nhe|nha|ne|nhen|nhi|nh1|nhe1|nha1|a1|ha|he))?)$/.test(text)) return 'greeting'
   if (/^(?:ban la ai|ban ten gi|ban lam duoc gi|ban co the lam gi|tro ly nay la ai|ai day|ai the)(?: (?:vay|the|a))?$/.test(text)) return 'identity'
   if (/^(?:cam on|thank you|thanks)(?: (?:ban|shop|ad|tiger|em|anh|chi))?(?: (?:nhe|nha|ne|nhen|nh1|a|oi))?$/.test(text)) return 'thanks'

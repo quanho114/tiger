@@ -156,8 +156,10 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
 
 function compactToolExchanges(exchanges: ToolExchange[]): ToolExchange[] {
   const compactMenuItem = (value: unknown) => {
-    const item = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-    return Object.fromEntries(['name', 'category_name', 'is_available', 'spice_level', 'safety_state']
+    const source = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+    const item: Record<string, unknown> = { ...source, price_on_card: source.pricing_mode === 'range' && source.price_min != null && source.price_max != null
+      ? 'range' : (source.pricing_mode ?? 'fixed') === 'fixed' && source.price_vnd != null ? 'fixed' : undefined }
+    return Object.fromEntries(['name', 'price_on_card', 'category_name', 'is_available', 'spice_level', 'safety_state']
       .filter(key => item[key] !== undefined).map(key => [key, item[key]]))
   }
   return exchanges.map(exchange => {
