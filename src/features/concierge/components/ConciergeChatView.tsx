@@ -1,6 +1,4 @@
 import { sanitizeSafeImageUrl } from '@/shared/lib/security'
-import { DraftCartPreview } from '../DraftCartPreview'
-import { DraftCartReview } from '../DraftCartReview'
 import { useCart } from '@/features/cart'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import type { FC, FormEvent } from 'react'
@@ -30,7 +28,7 @@ interface ConciergeChatViewProps {
 
 export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore, surfaceExpanded, onToggleExpand }) => {
   const {
-    draft, mutateDraft, retryText,
+    retryText,
     messages,
     isLoading,
     activity,
@@ -40,16 +38,11 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
     suggestedActions,
     viewedMenuItemId,
     sendMessage,
-    sendAction,
     resetConversation,
     dismissError,
   } = useConciergeSession()
 
   const cart = useCart()
-  const [expanded, setExpanded] = useState(false)
-  useEffect(() => { if (draft?.review_state === 'ready_for_review' || draft?.blocked_items.length) setExpanded(true) }, [draft])
-  const names = Object.fromEntries(messages.flatMap(m => m.cards ?? []).flatMap(c => c.type === 'draft_suggestion'
-    ? [[c.item.id, c.item.name]] : c.type === 'meal_plan' ? c.lines.map(line => [line.item.id, line.item.name]) : []))
   const [inputVal, setInputVal] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -72,9 +65,17 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
     sendMessage(text)
   }
 
-  // Only the latest server reply may offer state-changing actions.
-  const latestReply = [...messages].reverse().find((message) => message.sender === 'concierge' && message.delivery !== 'pending' && message.delivery !== 'interrupted')
-  const renderCard = (card: ConciergeCard, idx: number, stale: boolean) => {
+  const renderPrice = (item: Extract<ConciergeCard, { type: 'draft_suggestion' }>['item']) => <p className="font-semibold">{item.pricing_mode === 'market' ? 'Giá thị trường · hỏi nhân viên' :
+              item.pricing_mode === 'unknown' ? 'Giá chưa được xác minh' :
+              item.pricing_mode === 'range' ? item.price_min != null && item.price_max != null
+                ? `${item.price_min.toLocaleString('vi-VN')} – ${item.price_max.toLocaleString('vi-VN')} đ`
+                : 'Khoảng giá chưa được xác minh' : `${item.price_vnd.toLocaleString('vi-VN')} đ`}</p>
+
+  const renderCard = (card: ConciergeCard, idx: number, requestText: string) => {
+    // Older v2 servers omit the optional display hint.
+    const showPrice = 'show_price' in card && card.show_price != null ? card.show_price :
+      /\b(?:gia(?! dinh| vi)|bao nhieu(?! nguoi| khach| phan)|tien|ngan sach|re|tiet kiem|binh dan|price|cost|\d+\s*(?:k|trieu|dong|vnd))\b/.test(
+        requestText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('đ', 'd'))
     switch (card.type) {
       case 'menu_item_detail': {
         const detailImg = sanitizeSafeImageUrl(card.item.image_url)
@@ -82,11 +83,7 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
           {detailImg && <img src={detailImg} alt="" className="h-36 w-full object-cover" loading="lazy" />}
           <div className="space-y-2 p-4">
             <h4 className="font-semibold text-[#173866]">{card.item.name}</h4>
-            <p className="font-semibold">{card.item.pricing_mode === 'market' ? 'Giá thị trường · hỏi nhân viên' :
-              card.item.pricing_mode === 'unknown' ? 'Giá chưa được xác minh' :
-              card.item.pricing_mode === 'range' ? card.item.price_min != null && card.item.price_max != null
-                ? `${card.item.price_min.toLocaleString('vi-VN')} – ${card.item.price_max.toLocaleString('vi-VN')} đ`
-                : 'Khoảng giá chưa được xác minh' : `${card.item.price_vnd.toLocaleString('vi-VN')} đ`}</p>
+            {showPrice && renderPrice(card.item)}
             <p className="leading-relaxed text-stone-700">{card.description || 'Thực đơn chưa ghi mô tả thành phần cho món này.'}</p>
             {card.item.spice_level != null && <p className="text-stone-600">Mức cay trên thực đơn: {card.item.spice_level}/2</p>}
             {!card.item.is_available && <p className="text-amber-900">Món hiện chưa nhận đặt theo hình thức đang chọn.</p>}
@@ -99,11 +96,8 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
         return <div key={card.suggestion_id} className="w-[210px] shrink-0 overflow-hidden rounded-2xl border border-stone-200 bg-white text-sm">
           {suggestionImg && <img src={suggestionImg} alt="" className="h-28 w-full object-cover" loading="lazy" />}
           <div className="p-3">
-          <p className="text-xs text-stone-600">Gợi ý · Chưa chọn</p>
-          <strong>{card.item.name}</strong><p>{card.item.price_vnd.toLocaleString('vi-VN')} đ</p>
-          {card.item.safety_state !== 'verified_safe' && <p className="text-amber-900">Chưa xác minh an toàn dị ứng. Cần hỏi nhân viên.</p>}
-          <button type="button" disabled={isLoading || stale} className="mt-2 rounded-lg bg-[#173866] px-3 py-2 text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-            onClick={() => mutateDraft({ type: 'add_item', pending_suggestion_id: card.suggestion_id, menu_item_id: card.item.id, quantity: 1, note: '' })}>Chọn vào giỏ nháp</button>
+          <p className="text-xs text-stone-600">Gợi ý</p>
+          <strong>{card.item.name}</strong>{showPrice && renderPrice(card.item)}
           </div>
         </div>
       }
@@ -112,14 +106,11 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
         return <div key={card.plan_id} className="rounded-xl border border-stone-300 bg-white p-4 text-sm">
           <p className="font-semibold text-[#173866]">Mâm tham khảo</p>
           <ul className="mt-2 space-y-1">
-            {card.lines.map(line => <li key={line.suggestion_id}>{line.quantity} × {line.item.name} · {line.item.price_vnd.toLocaleString('vi-VN')} đ/phần</li>)}
+            {card.lines.map(line => <li key={line.suggestion_id}>{line.quantity} × {line.item.name}{showPrice && <> · {line.item.price_vnd.toLocaleString('vi-VN')} đ/phần</>}</li>)}
           </ul>
-          <p className="mt-2 font-semibold">Tạm tính món: {card.subtotal_vnd.toLocaleString('vi-VN')} đ</p>
+          {showPrice && <p className="mt-2 font-semibold">Tạm tính món: {card.subtotal_vnd.toLocaleString('vi-VN')} đ</p>}
           {card.warnings.map(warning => <p key={warning} className="mt-1 text-amber-900">{warning}</p>)}
-          <p className="mt-1 text-stone-600">Chưa bao gồm phí giao hàng. Vui lòng kiểm tra giá và dị ứng trước khi đặt.</p>
-          <button type="button" disabled={isLoading || stale} className="mt-3 rounded-lg bg-[#173866] px-3 py-2 text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-            onClick={() => sendAction({ type: 'accept_meal_plan', plan_id: card.plan_id,
-              suggestion_ids: card.lines.map(line => line.suggestion_id) })}>Chọn cả mâm vào giỏ nháp</button>
+          <p className="mt-1 text-stone-600">{!showPrice ? 'Vui lòng kiểm tra dị ứng trước khi đặt.' : 'Chưa bao gồm phí giao hàng. Vui lòng kiểm tra giá và dị ứng trước khi đặt.'}</p>
         </div>
 
       case 'service_link':
@@ -256,9 +247,9 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
             <img src="/brand/tiger345/concierge/tiger-bot-avatar.png" alt="" className="h-full w-full rounded-full object-cover" style={{ clipPath: 'circle(45.5% at 50% 50%)', transform: 'scale(1.1)' }} />
           </span>
           <h4 className="text-xl font-semibold text-[#173866]">Tiger Concierge</h4>
-          <p className="mt-3 text-sm leading-relaxed text-stone-600">Nói mình biết bạn muốn ăn gì, đi mấy người hoặc khoảng ngân sách. Mình sẽ giúp bạn chọn.</p>
+          <p className="mt-3 text-sm leading-relaxed text-stone-600">Bạn thích món gì hay muốn thử hương vị mới?</p>
         </div>}
-        {messages.map((msg) => (
+        {messages.map((msg, messageIndex) => (
           <div
             key={msg.id}
             data-message-id={msg.id}
@@ -288,7 +279,7 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
             {/* Render Cards underneath message */}
             {msg.delivery !== 'pending' && msg.delivery !== 'interrupted' && msg.cards && msg.cards.length > 0 && (
               <div className={`w-full mt-2.5 ${msg.cards.some(card => card.type === 'draft_suggestion') ? 'flex gap-3 overflow-x-auto pb-2' : 'space-y-2.5'}`}>
-                {msg.cards.map((card, idx) => renderCard(card, idx, msg.id !== latestReply?.id))}
+                {msg.cards.map((card, idx) => renderCard(card, idx, messages[messageIndex - 1]?.text ?? ''))}
               </div>
             )}
           </div>
@@ -322,14 +313,6 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
         </div>
       )}
 
-      {draft && <>
-        <DraftCartPreview draft={draft} expanded={expanded} onToggle={() => setExpanded(value => !value)} />
-        {expanded && <DraftCartReview draft={draft} names={names} busy={isLoading} onEdit={mutateDraft}
-          onReview={() => sendAction({ type: 'review_draft' })}
-          onAcceptPrices={() => sendAction({ type: 'accept_prices', draft_version: draft.version })}
-          onHandoff={() => sendAction({ type: 'handoff_draft', draft_id: draft.draft_id, draft_version: draft.version,
-            order_mode: cart.context.mode === 'dine-in' ? 'dine_in' : 'delivery' })} />}
-      </>}
       {retryText && <button type="button" disabled={isLoading} className="p-2 text-sm underline" onClick={() => void sendMessage(retryText)}>Thử lại yêu cầu trước</button>}
       {hasPendingAction && !isLoading && <button type="button" className="p-2 text-sm underline" onClick={() => void retryPendingAction()}>Kiểm tra lại thao tác trước</button>}
       {/* Chat Input Footer */}
@@ -343,7 +326,7 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
           type="text"
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value)}
-          placeholder={viewedMenuItemId ? 'Hỏi về món đang xem...' : cart.context.mode === 'dine-in' ? 'Hỏi món hoặc gọi thêm cho bàn...' : 'Hỏi về món, ngân sách hoặc đặt bàn...'}
+          placeholder={viewedMenuItemId ? 'Hỏi về món đang xem...' : cart.context.mode === 'dine-in' ? 'Hỏi món hoặc gọi thêm cho bàn...' : 'Hỏi món hoặc đặt bàn...'}
           disabled={isLoading}
           className="flex-1 min-w-0 px-3.5 py-2 text-xs sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus-visible:outline-2 focus-visible:outline-[#234386] focus:border-[#234386] focus:bg-white transition-colors"
         />
