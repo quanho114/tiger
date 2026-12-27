@@ -606,30 +606,15 @@ export function seedKnowledgeSnapshot(): KnowledgeSnapshot {
   }
 }
 
-// Legacy admin validators operate synchronously on this module's store.
-export function applyKnowledgeSnapshot(snapshot: KnowledgeSnapshot): void {
-  RECOMMENDATION_CONFIG = structuredClone(snapshot.config)
-  for (const key of Object.keys(SERVING_PROFILES)) delete SERVING_PROFILES[key]
-  Object.assign(SERVING_PROFILES, structuredClone(snapshot.servingProfiles))
-  for (const key of Object.keys(ALLERGEN_PROFILES)) delete ALLERGEN_PROFILES[key]
-  Object.assign(ALLERGEN_PROFILES, structuredClone(snapshot.allergenProfiles))
-  RESTAURANT_KNOWLEDGE_DOCS.splice(0, RESTAURANT_KNOWLEDGE_DOCS.length, ...structuredClone(snapshot.documents))
-}
-
+/** Restores the seed data; admin validators operate synchronously on this module's store. */
 export function resetKnowledgeStore(): void {
-  RECOMMENDATION_CONFIG = JSON.parse(JSON.stringify(INITIAL_CONFIG_SNAPSHOT))
-  for (const k of Object.keys(SERVING_PROFILES)) {
-    delete SERVING_PROFILES[k]
-  }
-  Object.assign(SERVING_PROFILES, JSON.parse(JSON.stringify(INITIAL_SERVING_SNAPSHOT)))
-
-  for (const k of Object.keys(ALLERGEN_PROFILES)) {
-    delete ALLERGEN_PROFILES[k]
-  }
-  Object.assign(ALLERGEN_PROFILES, JSON.parse(JSON.stringify(INITIAL_ALLERGEN_SNAPSHOT)))
-
-  RESTAURANT_KNOWLEDGE_DOCS.length = 0
-  RESTAURANT_KNOWLEDGE_DOCS.push(...JSON.parse(JSON.stringify(INITIAL_DOCS_SNAPSHOT)))
+  const snapshot = seedKnowledgeSnapshot()
+  RECOMMENDATION_CONFIG = snapshot.config
+  for (const key of Object.keys(SERVING_PROFILES)) delete SERVING_PROFILES[key]
+  Object.assign(SERVING_PROFILES, snapshot.servingProfiles)
+  for (const key of Object.keys(ALLERGEN_PROFILES)) delete ALLERGEN_PROFILES[key]
+  Object.assign(ALLERGEN_PROFILES, snapshot.allergenProfiles)
+  RESTAURANT_KNOWLEDGE_DOCS.splice(0, RESTAURANT_KNOWLEDGE_DOCS.length, ...snapshot.documents)
 }
 
 /**
@@ -653,16 +638,6 @@ export interface KnowledgeAuditReport {
     allergen_source?: string
     verified_by_kitchen: boolean
   }[]
-}
-
-let knowledgeCacheEpoch = 0
-
-export function getKnowledgeCacheEpoch(): number {
-  return knowledgeCacheEpoch
-}
-
-export function invalidateKnowledgeCache(): void {
-  knowledgeCacheEpoch++
 }
 
 export function adminUpdateServingProfile(
@@ -730,7 +705,6 @@ export function adminUpdateServingProfile(
     provenance: `admin_audit:${auditedBy || 'kitchen_staff'}:${now}`,
   }
   profiles[itemId] = updated
-  invalidateKnowledgeCache()
   return updated
 }
 
@@ -802,7 +776,6 @@ export function adminUpdateAllergenProfile(
     }`.trim(),
   }
   profiles[itemId] = updated
-  invalidateKnowledgeCache()
   return updated
 }
 
@@ -864,7 +837,6 @@ export function adminUpdateConfig(
   }
   if (snapshot) snapshot.config = updated
   else RECOMMENDATION_CONFIG = updated
-  invalidateKnowledgeCache()
   return updated
 }
 
@@ -911,7 +883,6 @@ export function adminCreateDocument(
   }
 
   documents.push(newDoc)
-  invalidateKnowledgeCache()
   return newDoc
 }
 
@@ -945,7 +916,6 @@ export function adminUpdateDocument(
   doc.approved_by = auditedBy || doc.approved_by || 'admin'
   doc.updated_at = new Date().toISOString()
 
-  invalidateKnowledgeCache()
   return doc
 }
 

@@ -1,4 +1,4 @@
-import type { ConciergeTurnIntent } from '../../../supabase/functions/_shared/concierge/turn-intent.ts'
+import type { ConciergeTurnIntent } from '../../../supabase/functions/_shared/concierge/understanding/intent-classifier.ts'
 import type { ConciergeV2SessionConstraints } from '../../../supabase/functions/_shared/contracts/concierge-v2.ts'
 
 export const holdoutVersion = '2026-09-25-v1'

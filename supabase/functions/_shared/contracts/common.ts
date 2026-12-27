@@ -1,52 +1,6 @@
 import { z } from 'zod';
 
 /**
- * Standard API Error Detail
- */
-export const ApiErrorDetailSchema = z.object({
-  code: z.string(),
-  message: z.string(),
-  details: z.unknown().optional(),
-});
-
-export type ApiErrorDetail = z.infer<typeof ApiErrorDetailSchema>;
-
-/**
- * Standard API Success Response Envelope
- */
-export const ApiSuccessResponseSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
-  z.object({
-    success: z.literal(true),
-    data: dataSchema,
-  });
-
-export type ApiSuccessResponse<T> = {
-  success: true;
-  data: T;
-};
-
-/**
- * Standard API Error Response Envelope
- */
-export const ApiErrorResponseSchema = z.object({
-  success: z.literal(false),
-  error: ApiErrorDetailSchema,
-});
-
-export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
-
-/**
- * Combined API Response Schema helper
- */
-export const ApiResponseSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
-  z.discriminatedUnion('success', [
-    ApiSuccessResponseSchema(dataSchema),
-    ApiErrorResponseSchema,
-  ]);
-
-export type ApiResponse<T> = ApiSuccessResponse<T> | ApiErrorResponse;
-
-/**
  * Normalized Vietnamese Phone Number Schema
  * Accepts formats: 0902809929, +84902809929, 090 280 99 29, 090-280-9929
  * Validates and normalizes to standard 10-digit format starting with 0
@@ -107,14 +61,3 @@ export const ReservationStatusSchema = z.enum([
   'rejected',
 ]);
 export type ReservationStatus = z.infer<typeof ReservationStatusSchema>;
-
-/**
- * Date and Time primitives
- */
-export const DateStringSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Định dạng ngày phải là YYYY-MM-DD');
-
-export const TimeSlotSchema = z
-  .string()
-  .regex(/^\d{2}:\d{2}$/, 'Định dạng giờ phải là HH:mm');

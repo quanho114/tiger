@@ -106,7 +106,6 @@ export const CustomerCancelReservationSchema = z
   })
   .strict();
 
-export type CustomerCancelReservation = z.infer<typeof CustomerCancelReservationSchema>;
 
 /**
  * Customer Reorder Schema
@@ -118,4 +117,3 @@ export const CustomerReorderSchema = z
   })
   .strict();
 
-export type CustomerReorder = z.infer<typeof CustomerReorderSchema>;

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type pg from 'pg'
 import { checkReservationAvailability } from '../../supabase/functions/_shared/concierge/reservation-availability.ts'
-import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/turn-intent.ts'
+import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/understanding/intent-classifier.ts'
 import { resolveReservationDateTime } from '../../supabase/functions/_shared/concierge/date-resolver.ts'
 import { orchestrateGroundedTurn } from '../../supabase/functions/_shared/concierge/orchestrator.ts'
 import { ConciergeLlmOrchestrator, type CustomLlmAdapter } from '../../supabase/functions/_shared/concierge/llm.ts'

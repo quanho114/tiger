@@ -26,9 +26,6 @@ export interface ConciergeFeatureFlags {
   recommendation_disabled: boolean
 }
 
-export const MAX_TOOL_CALLS_PER_TURN = 5
-export const MAX_TOOL_EXECUTION_TIME_MS = 15000
-
 // In-memory overrides for deterministic test runs
 let testOverrides: Partial<ConciergeFeatureFlags> | null = null
 

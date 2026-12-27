@@ -20,7 +20,6 @@ export const ConciergeV2PhaseSchema = z.enum([
   'PREFERENCE_COLLECTION',
   'RECOMMENDATION',
 ]);
-export type ConciergeV2Phase = z.infer<typeof ConciergeV2PhaseSchema>;
 
 export const ConciergeV2ErrorCodeSchema = z.enum([
   'UNSUPPORTED_VERSION',
@@ -34,7 +33,6 @@ export const ConciergeV2ErrorCodeSchema = z.enum([
   'INTERNAL_SAFE_FAILURE',
   'TURN_CANCELLED',
 ]);
-export type ConciergeV2ErrorCode = z.infer<typeof ConciergeV2ErrorCodeSchema>;
 
 export const ConciergeV2ErrorSchema = z
   .object({
@@ -73,7 +71,6 @@ export const ConciergeV2SessionMetadataSchema = z
     absolute_expires_at: IsoTimestampSchema,
   })
   .strict();
-export type ConciergeV2SessionMetadata = z.infer<typeof ConciergeV2SessionMetadataSchema>;
 
 export const ConciergeV2ActorBindingSchema = z
   .object({
@@ -88,7 +85,6 @@ export const ConciergeV2ClarificationSchema = z
     pending_suggestion_ids: z.array(UuidSchema).min(1).max(CONCIERGE_MAX_LISTED_DISHES),
   })
   .strict();
-export type ConciergeV2Clarification = z.infer<typeof ConciergeV2ClarificationSchema>;
 
 export const ConciergeV2PageContextSchema = z.object({
   page: z.enum(['home', 'menu', 'cart', 'reservation', 'orders', 'account', 'other']),
@@ -223,24 +219,17 @@ export const ConciergeV2SseTextEventSchema = z.object({
   data: z.object({ text: z.string().min(1).max(700) }).strict(),
 }).strict();
 
-export const ConciergeV2SseErrorEventSchema = z.object({
-  event: z.literal('error'),
-  data: ConciergeV2ErrorEnvelopeSchema,
-}).strict();
-
 export const ConciergeV2SseCompletionEventSchema = z
   .object({
     event: z.literal('complete'),
     data: ConciergeV2CompletionPayloadSchema,
   })
   .strict();
-export type ConciergeV2SseCompletionEvent = z.infer<typeof ConciergeV2SseCompletionEventSchema>;
 
 export const ConciergeV2CompletionEnvelopeSchema = z.union([
   ConciergeV2CompletionPayloadSchema,
   ConciergeV2SseCompletionEventSchema,
 ]);
-export type ConciergeV2CompletionEnvelope = z.infer<typeof ConciergeV2CompletionEnvelopeSchema>;
 
 export const ConciergeV2ResponseEnvelopeSchema = z.union([
   ConciergeV2CompletionEnvelopeSchema,
@@ -255,7 +244,6 @@ export const ConciergeV2FoodSafetyStateSchema = z.enum([
   'allergen_unknown',
   'conflict',
 ]);
-export type ConciergeV2FoodSafetyState = z.infer<typeof ConciergeV2FoodSafetyStateSchema>;
 
 export const ConciergeV2FoodSafetyEvaluationSchema = z
   .object({
@@ -266,7 +254,6 @@ export const ConciergeV2FoodSafetyEvaluationSchema = z
     verified_at: IsoTimestampSchema.optional(),
   })
   .strict();
-export type ConciergeV2FoodSafetyEvaluation = z.infer<typeof ConciergeV2FoodSafetyEvaluationSchema>;
 
 export const ConciergeV2MenuCandidateSchema = z
   .object({
@@ -309,7 +296,6 @@ export const ConciergeV2MenuRetrievalQuerySchema = z
     limit: z.number().int().min(1).max(CONCIERGE_MAX_LISTED_DISHES).default(8),
   })
   .strict();
-export type ConciergeV2MenuRetrievalQuery = z.infer<typeof ConciergeV2MenuRetrievalQuerySchema>;
 
 export const ConciergeV2MenuRetrievalResultSchema = z
   .object({
@@ -321,35 +307,6 @@ export const ConciergeV2MenuRetrievalResultSchema = z
   })
   .strict();
 export type ConciergeV2MenuRetrievalResult = z.infer<typeof ConciergeV2MenuRetrievalResultSchema>;
-
-export const ConciergeV2ToolResultSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('menu_items'),
-      item_ids: z.array(UuidSchema).max(8),
-      candidates: z.array(ConciergeV2MenuCandidateSchema).max(8).optional(),
-    })
-    .strict(),
-  z.object({ kind: z.literal('restaurant_info'), reference_ids: z.array(UuidSchema).max(8) }).strict(),
-  z.object({ kind: z.literal('clarification'), clarification: ConciergeV2ClarificationSchema }).strict(),
-]);
-export type ConciergeV2ToolResult = z.infer<typeof ConciergeV2ToolResultSchema>;
-
-export const ConciergeV2ContentFreeTraceSchema = z
-  .object({
-    trace_id: UuidSchema,
-    occurred_at: IsoTimestampSchema,
-    protocol_version: z.literal(CONCIERGE_V2_PROTOCOL_VERSION),
-    outcome: z.enum(['completed', 'rejected', 'dependency_unavailable', 'expired']),
-    provider: z.enum(['openai', 'anthropic', 'gemini', 'stub']).optional(),
-    model: z.string().trim().max(200).optional(),
-    input_tokens: NonNegativeIntegerSchema.optional(),
-    output_tokens: NonNegativeIntegerSchema.optional(),
-    latency_ms: NonNegativeIntegerSchema.optional(),
-    cost_bucket: z.enum(['none', 'low', 'medium', 'high']).optional(),
-  })
-  .strict();
-export type ConciergeV2ContentFreeTrace = z.infer<typeof ConciergeV2ContentFreeTraceSchema>;
 
 export const ConciergeV2SessionConstraintsSchema = z
   .object({
@@ -475,10 +432,8 @@ export interface ConciergeV2SessionStore {
 }
 
 export const ConciergeV2MemoryTypeSchema = z.enum(['preference', 'dislike', 'allergy']);
-export type ConciergeV2MemoryType = z.infer<typeof ConciergeV2MemoryTypeSchema>;
 
 export const ConciergeV2MemorySourceSchema = z.enum(['explicit', 'order_history']);
-export type ConciergeV2MemorySource = z.infer<typeof ConciergeV2MemorySourceSchema>;
 
 export const ConciergeV2MemoryKeySchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+){0,15}$/).max(80);
 const ConciergeV2FoodMemoryValueSchema = z.object({ food: z.string().trim().min(1).max(120) }).strict();
@@ -551,7 +506,6 @@ export const ConciergeV2MemoryFailureReasonSchema = z.enum([
   'MEMORY_SUPPRESSED',
   'MEMORY_STORAGE_UNAVAILABLE',
 ]);
-export type ConciergeV2MemoryFailureReason = z.infer<typeof ConciergeV2MemoryFailureReasonSchema>;
 
 export const ConciergeV2MemorySettingsOperationSchema = z.union([
   z.object({ ok: z.literal(true), settings: ConciergeV2MemorySettingsSchema }).strict(),

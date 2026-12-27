@@ -280,17 +280,6 @@ export interface AdminConciergeFeedback {
   updated_at: string
 }
 
-export interface AdminAccountItem {
-  id: string
-  name: string
-  email: string
-  phone?: string
-  role: 'owner' | 'admin' // 'owner': Admin chính, 'admin': Admin
-  status: 'active' | 'locked'
-  last_sign_in_at?: string | null
-  created_at: string
-}
-
 export interface AdminInvoiceItem {
   id: string
   code: string

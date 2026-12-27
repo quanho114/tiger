@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/turn-intent.ts'
-import { applyTurnConstraints } from '../../supabase/functions/_shared/concierge/turn-constraints.ts'
+import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/understanding/intent-classifier.ts'
+import { applyTurnConstraints } from '../../supabase/functions/_shared/concierge/understanding/constraint-extractor.ts'
 import { emptyConciergeSession } from '../../supabase/functions/_shared/concierge/runtime.ts'
 import { searchRestaurantKnowledge } from '../../supabase/functions/_shared/concierge/rag.ts'
 import { fixtureClock } from '../fixtures/concierge-quality/cases.ts'

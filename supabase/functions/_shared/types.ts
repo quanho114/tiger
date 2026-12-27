@@ -30,14 +30,6 @@ export interface ApiSuccessEnvelope<T> {
   request_id: string
 }
 
-export interface ApiListEnvelope<T> {
-  data: {
-    items: T[]
-    next_cursor?: string | null
-  }
-  request_id: string
-}
-
 export interface ApiErrorDetail {
   code: ApiErrorCode | string
   message: string
@@ -49,8 +41,6 @@ export interface ApiErrorEnvelope {
   error: ApiErrorDetail
   request_id: string
 }
-
-export type ApiResponseEnvelope<T> = ApiSuccessEnvelope<T> | ApiErrorEnvelope
 
 export type AdminRole = 'owner' | 'manager' | 'staff'
 

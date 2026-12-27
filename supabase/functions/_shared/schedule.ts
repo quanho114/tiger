@@ -1,24 +1,6 @@
 /**
- * Tiger 345 - Operating Hours and Closures Checker
- *
- * Fact-Forcing Metadata:
- * - Importers/Callers:
- *   - supabase/functions/public-api/index.ts
- *   - supabase/functions/customer-api/customer-handlers.ts
- *   - supabase/functions/admin-api/index.ts
- * - Affected API:
- *   - POST /functions/v1/public-api/order-quotes
- *   - POST /functions/v1/public-api/orders
- *   - POST /functions/v1/public-api/reservations
- * - Data Schemas:
- *   - public.business_closures (date date, service_type text, reason text)
- *   - public.business_hours (weekday int, service_type text, open_time time, close_time time, active boolean)
- * - Verbatim Instructions:
- *   - "BƯỚC 6 — F04: TRUSTED CLOCK VÀ LỊCH PHỤC VỤ"
- *   - "Xóa bỏ việc tin cậy X-Test-Now tùy tiện từ HTTP header trong production/Edge logic."
- *   - "Nếu cần inject time cho test, đóng gói qua trusted context/dependency injection nội bộ hoặc mock có kiểm soát môi trường test rõ ràng, không mở cửa cho client bất kỳ gửi header này."
- *   - "Kiểm tra lại logic lịch: validate business hours / closures một cách atomic / transaction-safe khi tạo order/reservation, không để lọt trường hợp restaurant closure phủ nhận delivery service (all vs restaurant scope)."
- *   - "Viết integration test chứng minh client không thể bypass giờ đóng cửa bằng X-Test-Now."
+ * Operating hours and closures checker.
+ * Time comes from the server or a trusted injected context, never from a client header.
  */
 
 import type pg from 'pg'

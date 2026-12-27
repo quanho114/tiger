@@ -1,23 +1,6 @@
 /**
- * Tiger 345 - Account Deletion Retry Worker (F05 & Remediation Round 2)
- *
- * Fact-Forcing Metadata:
- * - Importers/Callers:
- *   - supabase/functions/admin-api/index.ts (POST /admin-api/retention/retry-deletions, POST /admin-api/retention/run)
- *   - tests/integration/account-deletion-flow.test.ts
- * - Affected API:
- *   - POST /functions/v1/admin-api/retention/retry-deletions
- *   - POST /functions/v1/admin-api/retention/run
- * - Data Schemas:
- *   - public.account_deletion_jobs (user_id, status, step, retry_count, last_error_code, error_message, lease_expires_at, claimed_by, updated_at)
- *   - public.customer_tombstones (user_id, auth_deleted_at)
- * - Verbatim Instructions:
- *   - "4. DELETION WORKER RECOVERY:"
- *   - "- Resume được workflow từ step đã lưu."
- *   - "- Retry DB cleanup trước khi gọi Auth delete; không đảo ngược thứ tự gây orphan."
- *   - "- Reclaim hung jobs bằng lease/timeout rõ ràng."
- *   - "- Claim job atomic, idempotent, bảo lưu lịch sử tài chính/đơn hàng và tombstone account."
- *   - "- Nếu retry kiệt, giữ trạng thái terminal rõ ràng cho admin đối soát, không nuốt lỗi."
+ * Account deletion retry worker: claims jobs atomically with a lease and resumes from the saved step.
+ * Database cleanup always runs before the Auth delete, so no orphaned rows are left behind.
  */
 
 import type pg from 'pg'
