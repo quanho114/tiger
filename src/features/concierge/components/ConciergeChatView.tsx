@@ -19,6 +19,10 @@ import { SuggestedActions } from './SuggestedActions'
 import { StreamingMessage } from './StreamingMessage'
 import type { ConciergeCard } from '../types'
 
+/** "830.000 – 950.000 đ", or one amount when both ends are the same. */
+const moneyRange = (min: number, max: number) =>
+  `${min === max ? '' : `${min.toLocaleString('vi-VN')} – `}${max.toLocaleString('vi-VN')} đ`
+
 interface ConciergeChatViewProps {
   onClose?: () => void
   onMore?: () => void
@@ -65,11 +69,12 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
     sendMessage(text)
   }
 
-  const renderPrice = (item: Extract<ConciergeCard, { type: 'draft_suggestion' }>['item']) => <p className="font-semibold">{item.pricing_mode === 'market' ? 'Giá thị trường · hỏi nhân viên' :
+  const priceText = (item: Extract<ConciergeCard, { type: 'draft_suggestion' }>['item']) => item.pricing_mode === 'market' ? 'Giá thị trường · hỏi nhân viên' :
               item.pricing_mode === 'unknown' ? 'Giá chưa được xác minh' :
               item.pricing_mode === 'range' ? item.price_min != null && item.price_max != null
-                ? `${item.price_min.toLocaleString('vi-VN')} – ${item.price_max.toLocaleString('vi-VN')} đ`
-                : 'Khoảng giá chưa được xác minh' : `${item.price_vnd.toLocaleString('vi-VN')} đ`}</p>
+                ? moneyRange(item.price_min, item.price_max)
+                : 'Khoảng giá chưa được xác minh' : moneyRange(item.price_vnd, item.price_vnd)
+  const renderPrice = (item: Parameters<typeof priceText>[0]) => <p className="font-semibold">{priceText(item)}</p>
 
   const renderCard = (card: ConciergeCard, idx: number, requestText: string) => {
     // Older v2 servers omit the optional display hint.
@@ -106,11 +111,14 @@ export const ConciergeChatView: FC<ConciergeChatViewProps> = ({ onClose, onMore,
         return <div key={card.plan_id} className="rounded-xl border border-stone-300 bg-white p-4 text-sm">
           <p className="font-semibold text-[#173866]">Mâm tham khảo</p>
           <ul className="mt-2 space-y-1">
-            {card.lines.map(line => <li key={line.suggestion_id}>{line.quantity} × {line.item.name}{showPrice && <> · {line.item.price_vnd.toLocaleString('vi-VN')} đ/phần</>}</li>)}
+            {card.lines.map(line => <li key={line.suggestion_id} className="flex flex-wrap justify-between gap-x-3">
+              <span className="min-w-0 break-words">{line.quantity} × {line.item.name}</span>
+              <span className="ml-auto text-right text-stone-600">{priceText(line.item)}{priceText(line.item).endsWith('đ') && '/phần'}</span>
+            </li>)}
           </ul>
-          {showPrice && <p className="mt-2 font-semibold">Tạm tính món: {card.subtotal_vnd.toLocaleString('vi-VN')} đ</p>}
+          <p className="mt-2 font-semibold">Tạm tính món: {moneyRange(card.subtotal_min_vnd ?? card.subtotal_vnd, card.subtotal_max_vnd ?? card.subtotal_vnd)}</p>
           {card.warnings.map(warning => <p key={warning} className="mt-1 text-amber-900">{warning}</p>)}
-          <p className="mt-1 text-stone-600">{!showPrice ? 'Vui lòng kiểm tra dị ứng trước khi đặt.' : 'Chưa bao gồm phí giao hàng. Vui lòng kiểm tra giá và dị ứng trước khi đặt.'}</p>
+          <p className="mt-1 text-stone-600">Chưa bao gồm phí giao hàng. Vui lòng kiểm tra giá và dị ứng trước khi đặt.</p>
         </div>
 
       case 'service_link':
