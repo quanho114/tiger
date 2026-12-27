@@ -14,10 +14,13 @@ import type { MenuItemCatalogExtended } from '../../menu-retrieval.ts'
 import type { ToolExchange } from '../../context.ts'
 import type { TurnScope } from '../turn-context.ts'
 import type { ModelToolCall } from '../tool-runner.ts'
+import { CONCIERGE_MAX_LISTED_DISHES } from '../../../contracts/concierge-v2.ts'
+import { namesDish, resolveFoodTopic } from '../food-topic.ts'
 
 function showPrice(scope: TurnScope): boolean {
   const text = scope.understanding?.searchForm ?? ''
   return scope.next.constraints.budget_vnd != null ||
+    scope.understanding?.constraintsDelta.itemPriceCeilingVnd !== undefined ||
     /\b(?:gia(?! dinh| vi)|bao nhieu(?! nguoi| khach| phan)|tien|ngan sach|re|tiet kiem|binh dan|vua tui|vi mong|dat qua|price|cheap|cost|\d+\s*(?:k|trieu|dong|vnd))\b/.test(text)
 }
 
@@ -33,7 +36,8 @@ export function buildFallbackCalls(
   return viewedItem || namedExactItem
     ? [{ name: 'get_menu_item', arguments: { item_id: (viewedItem ?? namedExactItem)!.id } }]
     : [{ name: accountRead ? (turnIntent === 'order_history' ? 'get_recent_orders' : 'get_saved_addresses') : faq ? 'lookup_restaurant_info' :
-      scope.next.constraints.party_size_confirmed ? 'recommend_meal' : 'search_menu_items',
+      scope.next.constraints.party_size_confirmed && !namesDish(resolveFoodTopic(scope).text) &&
+      scope.understanding?.constraintsDelta.itemPriceCeilingVnd === undefined ? 'recommend_meal' : 'search_menu_items',
       arguments: faq ? { query: message.slice(0, 200) } : {} }]
 }
 
@@ -46,7 +50,7 @@ export function activeToolsFor(
   const turnIntent = scope.understanding?.intent ?? null
   return accountRead
     ? V2_READ_TOOLS.filter((tool) => tool.name === (turnIntent === 'order_history' ? 'get_recent_orders' : 'get_saved_addresses'))
-    : faq || factualQuestion
+    : faq || (factualQuestion && turnIntent !== 'food')
       ? V2_READ_TOOLS.filter((tool) => tool.name === 'lookup_restaurant_info')
       : V2_READ_TOOLS.filter((tool) => tool.name === 'search_menu_items' || tool.name === 'get_menu_item' ||
         (tool.name === 'recommend_meal' && scope.next.constraints.party_size_confirmed))
@@ -75,14 +79,20 @@ export function applyCandidateObservation(scope: TurnScope, exchange: ToolExchan
       suggestion_id: crypto.randomUUID() })), subtotal_vnd: plan.subtotal_vnd,
       validation_status: plan.validation_status, warnings: plan.warnings }
   })
-  const displayedCandidates = (exchange.name === 'recommend_meal'
-    ? (parsed as ReturnType<typeof V2_TOOL_REGISTRY.recommend_meal.output.parse>).candidates
-    : (parsed as ReturnType<typeof V2_TOOL_REGISTRY.search_menu_items.output.parse>).candidates).slice(0, 4)
-  scope.next.pending_items = plans.length ? planCards.flatMap((card) => card.lines.map((line) => ({
+  // Search results are already limited where they are retrieved.
+  const listed = new Set(scope.result.cards.flatMap((card) => card.type === 'draft_suggestion' ? [card.item.id] : []))
+  const displayedCandidates = parsed.candidates.slice(0, exchange.name === 'recommend_meal' ? 4 : CONCIERGE_MAX_LISTED_DISHES)
+    .filter((item) => !listed.has(item.id))
+  const suggestions: NonNullable<TurnScope['next']['pending_items']> = plans.length ? planCards.flatMap((card) => card.lines.map((line) => ({
     suggestion_id: line.suggestion_id, menu_item_id: line.item.id, name: line.item.name,
     quantity: line.quantity, plan_id: card.plan_id, state_version: committedStateVersion + 1,
   }))) : displayedCandidates.map((c) => ({ suggestion_id: crypto.randomUUID(), menu_item_id: c.id, name: c.name, quantity: 1, state_version: committedStateVersion + 1 }))
+  // Keep what this turn already listed and, for "món khác", everything shown so far so nothing comes back.
+  const keepsShown = resolveFoodTopic(scope).others
+  const earlier = plans.length ? [] : (scope.next.pending_items ?? []).filter((item) =>
+    keepsShown || item.state_version === committedStateVersion + 1)
+  scope.next.pending_items = [...suggestions, ...earlier].slice(0, CONCIERGE_MAX_LISTED_DISHES)
   scope.next.pending_suggestion_ids = scope.next.pending_items.map((p) => p.suggestion_id)
-  scope.result.cards.push(...(plans.length ? planCards : displayedCandidates.map((item, index) => ({ type: 'draft_suggestion' as const, show_price: showPrice(scope), item, suggestion_id: scope.next.pending_items![index].suggestion_id }))))
+  scope.result.cards.push(...(plans.length ? planCards : displayedCandidates.map((item, index) => ({ type: 'draft_suggestion' as const, show_price: showPrice(scope), item, suggestion_id: suggestions[index].suggestion_id }))))
   scope.result.phase = 'RECOMMENDATION'
 }

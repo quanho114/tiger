@@ -143,5 +143,76 @@ describe('Concierge V2 V08 - Catalog Retrieval Contracts', () => {
       expect(result.candidates[0].price_vnd).toBe(345000)
     })
 
+    it('matches Vietnamese queries without accents, excludes unrelated signature dishes, and supports ranged/market items when enabled', async () => {
+      const suonRange: MenuItemCatalogExtended = {
+        ...dummyItem,
+        id: '10000000-0000-0000-0000-000000000021',
+        name: 'Sườn nướng Tây Bắc',
+        category_name: 'Heo & Bò',
+        price_vnd: 200000,
+        pricing_mode: 'range',
+        price_min: 200000,
+        price_max: 220000,
+        is_signature: true,
+        tags: ['Đặc sản Tiger 345'],
+      }
+      const suonThai: MenuItemCatalogExtended = {
+        ...dummyItem,
+        id: '10000000-0000-0000-0000-000000000022',
+        name: 'Sườn Thái chua cay',
+        category_name: 'Heo & Bò',
+        price_vnd: 250000,
+        pricing_mode: 'fixed',
+        is_signature: true,
+        tags: ['Đặc sản Tiger 345'],
+      }
+      const gaNuong: MenuItemCatalogExtended = {
+        ...dummyItem,
+        id: '10000000-0000-0000-0000-000000000023',
+        name: 'Gà nướng muối ớt',
+        category_name: 'Gà',
+        price_vnd: 290000,
+        pricing_mode: 'fixed',
+        is_signature: true,
+        tags: ['Đặc sản Tiger 345'],
+      }
+      const gaNuocMam: MenuItemCatalogExtended = {
+        ...dummyItem,
+        id: '10000000-0000-0000-0000-000000000024',
+        name: 'Gà chiên nước mắm',
+        category_name: 'Gà',
+        price_vnd: 280000,
+        pricing_mode: 'fixed',
+        is_signature: false,
+        tags: ['Tiger 345'],
+      }
+      const ruouBaKich: MenuItemCatalogExtended = {
+        ...dummyItem,
+        id: '10000000-0000-0000-0000-000000000025',
+        name: 'Rượu ba kích',
+        category_name: 'Đồ uống',
+        price_vnd: 50000,
+        pricing_mode: 'fixed',
+        is_signature: false,
+        tags: ['Tiger 345'],
+      }
+
+      const catalog = [suonRange, suonThai, gaNuong, gaNuocMam, ruouBaKich]
+
+      const suonResult = await retrieveMenuCandidates(catalog, {
+        query: 'suon nuong',
+        include_variable_pricing: true,
+      })
+      expect(suonResult.candidates.map((c) => c.name)).toEqual(['Sườn nướng Tây Bắc', 'Sườn Thái chua cay'])
+      expect(suonResult.candidates[0]).toMatchObject({ pricing_mode: 'range', price_min: 200000, price_max: 220000 })
+
+      for (const drinkQuery of ['đồ uống', 'do uong', 'nước uống', 'thức uống', 'drink']) {
+        const drinkResult = await retrieveMenuCandidates(catalog, {
+          query: drinkQuery,
+          include_variable_pricing: true,
+        })
+        expect(drinkResult.candidates.map((c) => c.name)).toEqual(['Rượu ba kích'])
+      }
+    })
   })
 })

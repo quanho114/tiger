@@ -274,7 +274,7 @@ it('reports unavailable menu data without inventing food results', async () => {
     capability_hash: 'a'.repeat(64), state_version: 1, created_at: new Date().toISOString(),
     idle_expires_at: new Date().toISOString(), absolute_expires_at: new Date().toISOString(), idempotency: [] } as ConciergeV2SessionRecord
   const turn = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
-    message: 'Gợi ý món cho 4 người' }, record, pool, model)
+    message: 'Gợi ý món cho 4 người khoảng 800k' }, record, pool, model)
   expect(turn.result.cards).toEqual([])
   expect(turn.result.message).toContain('chưa lấy được thông tin thực đơn')
 })
@@ -428,6 +428,24 @@ it.each([['tư vấn tôi món gà xem', false], ['Gợi ý món gà', false], [
   const llm = testModel(async () => ({ reply_text: '', tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
   const { result } = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message }, record, menuPool(items), llm)
   expect(result.cards).toMatchObject([{ type: 'draft_suggestion', show_price: price, item: { name: 'Gà nướng' } }])
+})
+
+it('returns only rib dishes (including range pricing) for sườn queries and finds drinks even when asking "Quán có đồ uống không?"', async () => {
+  const catalog = [
+    { id: crypto.randomUUID(), name: 'Sườn nướng Tây Bắc', category_name: 'Heo & Bò', price_vnd: 200000, pricing_mode: 'range', price_min: 200000, price_max: 220000, is_signature: true, is_available: true, allow_dine_in: true },
+    { id: crypto.randomUUID(), name: 'Sườn Thái chua cay', category_name: 'Heo & Bò', price_vnd: 250000, pricing_mode: 'fixed', is_signature: true, is_available: true, allow_dine_in: true },
+    { id: crypto.randomUUID(), name: 'Gà nướng muối ớt', category_name: 'Gà', price_vnd: 290000, pricing_mode: 'fixed', is_signature: true, is_available: true, allow_dine_in: true },
+    { id: crypto.randomUUID(), name: 'Gà chiên nước mắm', category_name: 'Gà', price_vnd: 280000, pricing_mode: 'fixed', is_signature: false, is_available: true, allow_dine_in: true },
+    { id: crypto.randomUUID(), name: 'Rượu ba kích', category_name: 'Đồ uống', price_vnd: 50000, pricing_mode: 'fixed', is_signature: false, is_available: true, allow_dine_in: true },
+  ]
+  const makeRec = () => ({ ...emptyConciergeSession(), actor: { authenticated_user_id: null }, session_id: crypto.randomUUID(), state_version: 1 } as ConciergeV2SessionRecord)
+  const llm = testModel(async () => ({ reply_text: 'Mình gửi bạn các món phù hợp trên thực đơn hiện tại.', tool_calls: [], tokens_used: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+
+  const ribs = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message: 'gợi ý món sườn nướng' }, makeRec(), menuPool(catalog), llm)
+  expect(ribs.result.cards.map(c => c.type === 'draft_suggestion' ? c.item.name : '')).toEqual(['Sườn nướng Tây Bắc', 'Sườn Thái chua cay'])
+
+  const drinks = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message: 'Quán có đồ uống gì không?' }, makeRec(), menuPool(catalog), llm)
+  expect(drinks.result.cards.map(c => c.type === 'draft_suggestion' ? c.item.name : '')).toEqual(['Rượu ba kích'])
 })
 
 it('builds a priced meal plan and keeps its lines as pending suggestions', async () => {

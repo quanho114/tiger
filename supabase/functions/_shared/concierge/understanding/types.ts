@@ -20,6 +20,8 @@ export interface ConstraintDelta {
   budgetVnd?: number
   /** Raw budget marker word (`ngan sach`, `toi da`, `con`, …) for hard-budget merge. */
   budgetMarker?: string
+  /** Price ceiling for a single dish in this question; never a whole-meal budget. */
+  itemPriceCeilingVnd?: number
   /** Foods the customer will not eat ("không ăn hải sản"), kept for the session. */
   dislikes?: string[]
   /** Earlier dislikes taken back ("ăn được hải sản rồi"). Never touches allergies. */

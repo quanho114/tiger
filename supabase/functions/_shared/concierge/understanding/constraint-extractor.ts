@@ -4,15 +4,45 @@
  * Splits the legacy `applyTurnConstraints` into a pure parse step
  * (extractConstraintDelta — no session access) and a merge step
  * (mergeConstraintDelta — owns the legacy merge semantics verbatim).
- * `turn-constraints.ts` remains as a compat wrapper.
  */
 
 import type { ConciergeV2SessionConstraints } from '../../contracts/concierge-v2.ts'
 import { normalizeIntent } from './normalizer.ts'
 import type { ConstraintDelta } from './types.ts'
-import { parseFoodExclusions, VEGETARIAN_PREFERENCE, vegetarianStatement, withoutAllowedFoods } from './food-language.ts'
+import { extractPrimarySubjects } from '../menu-retrieval.ts'
+import { isSpecialtyQuestion, parseFoodExclusions, VEGETARIAN_PREFERENCE, vegetarianStatement, withoutAllowedFoods } from './food-language.ts'
+
+/** "400.000đ" uses separators for thousands, while "1,5 triệu" uses one for decimals. */
+function parseAmount(raw: string, multiplier: number): number {
+  return Number(multiplier === 1 && /^\d{1,3}(?:[.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, '') : raw.replace(',', '.'))
+}
+
+/** "món lẩu dưới 400k" limits each dish; "4 người dưới 400k" or "mâm dưới 400k" limits the meal. */
+function isItemPriceQuestion(message: string, text: string): boolean {
+  return !/\b(?:\d{1,2}\s*(?:nguoi|khach)|ngan sach|budget|mam|bua|tiec|combo|tong|ca nha)\b/.test(text) &&
+    (/\bmon\b/.test(text) || isSpecialtyQuestion(message) || extractPrimarySubjects(message).length > 0)
+}
 
 const HARD_BUDGET_MARKERS = ['ngan sach', 'ngan sach con', 'toi da', 'duoi']
+
+// "500k", "1 triệu rưỡi", "1tr5", "2 trăm rưỡi". A digit after "triệu" belongs to it unless it counts something else ("1 triệu 4 người").
+const AMOUNT = String.raw`(\d+(?:[.,]\d+)*)\s*(trieu|tr(?=\d|\b)|tram|k|nghin|ngan|dong|vnd|d)(?:\s*(ruoi)\b|(?<=trieu|tr)\s*(\d{1,3})(?:\s*(?:k|nghin|ngan))?(?!\s*[a-z\d.,]*\s*(?:nguoi|khach|be|tre|con|mon|suat|phan|gio|h|k)\b)(?![\d.,]*\d)|\b)`
+const PER_PORTION = String.raw`(?!\s*(?:\/|(?:cho\s+)?(?:moi|mot|tung|1)\s*)\s*(?:nguoi|khach|ng|dau nguoi|suat|phan|dia|con|kg|mon|ban)\b)`
+const PARTY = String.raw`\d{1,2}\s*(?:nguoi|khach)`
+const MARKERS = String.raw`(ngan sach(?: con)?|budget(?: con)?|con|toi da|duoi|khoang|tam)`
+const RANGE_START = String.raw`(?:\d+(?:[.,]\d+)?\s*(?:trieu|tr|k)?\s*(?:-|den|toi)\s*)?`
+const MARKED_AMOUNT = new RegExp(String.raw`\b${MARKERS}\s*${AMOUNT}${PER_PORTION}`)
+// "4 người ăn 500k" / "500k cho 4 người": only connecting words may stand between, so "4 người, gà 300k" is not a meal budget.
+const PARTY_THEN_AMOUNT = new RegExp(String.raw`\b(nguoi|khach)(?: lon)?[\s,:;-]+(?:(?:di|an|uong|nhau|het|co|voi|trong|tong|cong|du|muon|can|chi|tieu|bua|toi|nay|trua|thi|la|gia)\s+)*${RANGE_START}${AMOUNT}${PER_PORTION}`)
+const AMOUNT_THEN_PARTY = new RegExp(String.raw`(?:^|[\s,(-])()${AMOUNT}[\s,]*(?:(?:cho|du|an|di|nhom|nha|ma)\s+)*${PARTY}\b`)
+const PER_PERSON_FIRST = /\b(?:moi|mot|tung) (?:nguoi|khach|mon|suat|phan)(?: [a-z]+){0,3} \d/
+
+function amountVnd(match: RegExpExecArray): number {
+  const [, , digits, unit, half, tail] = match
+  const multiplier = unit.startsWith('tr') ? unit === 'tram' ? 100_000 : 1_000_000 : ['k', 'nghin', 'ngan'].includes(unit) ? 1_000 : 1
+  const extra = half ? 0.5 : tail ? Number(tail) / 10 ** tail.length : 0
+  return Math.round((parseAmount(digits, multiplier) + extra) * multiplier)
+}
 
 /** Pure parse: raw signals from text, no state. Never mutates anything. */
 export function extractConstraintDelta(message: string): ConstraintDelta {
@@ -36,15 +66,16 @@ export function extractConstraintDelta(message: string): ConstraintDelta {
   else if (/\bkhong cay\b/.test(text)) delta.spice = 'zero'
 
   const priceQuestion = /\b(?:gia|bao nhieu|mon nao|combo|phi ship|phi giao)\b/.test(text)
-  if (!priceQuestion) {
-    const budget = /\b(ngan sach(?: con)?|budget(?: con)?|con|toi da|duoi|khoang|tam)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr(\d)?|k|nghin|ngan|dong|vnd)\b/.exec(text) ??
-      (/\b\d{1,2}\s*(?:nguoi|khach)\b/.test(text)
-        ? /\b(nguoi|khach)\s+(\d+(?:[.,]\d+)?)\s*(trieu|tr(\d)?|k|nghin|ngan|dong|vnd)\b/.exec(text) : null)
-    if (budget) {
-      const amount = Number(budget[2].replace(',', '.'))
-      const multiplier = budget[3].startsWith('tr') ? 1_000_000 : ['k', 'nghin', 'ngan'].includes(budget[3]) ? 1_000 : 1
-      const vnd = Math.round((amount + (budget[4] ? Number(budget[4]) / 10 : 0)) * multiplier)
-      if (Number.isSafeInteger(vnd) && vnd >= 0 && Number.isFinite(amount)) {
+  const explicitCeiling = /\b(?:toi da|duoi)\s*\d/.test(text) && !/\b(?:phi|ship|giao hang)\b/.test(text)
+  const deliveryFee = /\b(?:phi|ship|giao hang)\b/.test(text)
+  const budget = (!priceQuestion || explicitCeiling ? MARKED_AMOUNT.exec(text) : null) ??
+    (delta.partyTotal !== undefined && !deliveryFee && !PER_PERSON_FIRST.test(text) ? PARTY_THEN_AMOUNT.exec(text) ?? AMOUNT_THEN_PARTY.exec(text) : null)
+  if (budget) {
+    const vnd = amountVnd(budget)
+    if (Number.isSafeInteger(vnd) && vnd >= 0) {
+      if (explicitCeiling && ['toi da', 'duoi'].includes(budget[1]) && isItemPriceQuestion(message, text)) {
+        delta.itemPriceCeilingVnd = vnd
+      } else {
         delta.budgetVnd = vnd
         delta.budgetMarker = budget[1]
       }

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const CONCIERGE_V2_PROTOCOL_VERSION = 'concierge-v2' as const;
+/** A specialty question lists every matching dish; other searches stay short on purpose. */
+export const CONCIERGE_MAX_LISTED_DISHES = 30;
 
 const UuidSchema = z
   .string()
@@ -83,7 +85,7 @@ export type ConciergeV2ActorBinding = z.infer<typeof ConciergeV2ActorBindingSche
 export const ConciergeV2ClarificationSchema = z
   .object({
     reason: z.enum(['AMBIGUOUS_ACCEPTANCE', 'UNKNOWN_ITEM', 'UNKNOWN_QUANTITY']),
-    pending_suggestion_ids: z.array(UuidSchema).min(1).max(8),
+    pending_suggestion_ids: z.array(UuidSchema).min(1).max(CONCIERGE_MAX_LISTED_DISHES),
   })
   .strict();
 export type ConciergeV2Clarification = z.infer<typeof ConciergeV2ClarificationSchema>;
@@ -179,7 +181,7 @@ export const ConciergeV2CompletionPayloadSchema = z
     session: ConciergeV2SessionMetadataSchema,
     phase: ConciergeV2PhaseSchema,
     message: z.string().trim().max(2000),
-    cards: z.array(ConciergeV2CardSchema).max(12),
+    cards: z.array(ConciergeV2CardSchema).max(CONCIERGE_MAX_LISTED_DISHES),
     suggested_actions: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
     warnings: z.array(z.string().trim().max(500)).max(12),
     clarification: ConciergeV2ClarificationSchema.optional(),
@@ -301,16 +303,17 @@ export const ConciergeV2MenuRetrievalQuerySchema = z
     max_spice_level: z.number().int().min(0).max(2).optional(),
     max_budget_vnd: NonNegativeIntegerSchema.optional(),
     diversify_categories: z.boolean().optional(),
+    include_variable_pricing: z.boolean().optional(),
     dislikes: z.array(z.string().trim().max(120)).max(12).optional(),
     allergies: z.array(z.string().trim().max(120)).max(12).optional(),
-    limit: z.number().int().min(1).max(8).default(8),
+    limit: z.number().int().min(1).max(CONCIERGE_MAX_LISTED_DISHES).default(8),
   })
   .strict();
 export type ConciergeV2MenuRetrievalQuery = z.infer<typeof ConciergeV2MenuRetrievalQuerySchema>;
 
 export const ConciergeV2MenuRetrievalResultSchema = z
   .object({
-    candidates: z.array(ConciergeV2MenuCandidateSchema).min(0).max(8),
+    candidates: z.array(ConciergeV2MenuCandidateSchema).min(0).max(CONCIERGE_MAX_LISTED_DISHES),
     total_matching: NonNegativeIntegerSchema,
     relaxed_filters: z.array(z.string().trim().max(100)).max(5).default([]),
     staff_confirmation_required: z.boolean().default(false),
@@ -378,7 +381,7 @@ export const ConciergeV2StoredTurnResultSchema = z
     response_id: UuidSchema,
     phase: ConciergeV2PhaseSchema,
     message: z.string().trim().max(2000),
-    cards: z.array(ConciergeV2CardSchema).max(12),
+    cards: z.array(ConciergeV2CardSchema).max(CONCIERGE_MAX_LISTED_DISHES),
     suggested_actions: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
     warnings: z.array(z.string().trim().max(500)).max(12),
     clarification: ConciergeV2ClarificationSchema.optional(),
@@ -399,10 +402,10 @@ export const ConciergeV2SessionMutableStateSchema = z
     transcript: z.array(ConciergeV2SessionMessageSchema).max(60),
     summary: z.string().trim().max(2400),
     constraints: ConciergeV2SessionConstraintsSchema,
-    pending_suggestion_ids: z.array(UuidSchema).max(8),
+    pending_suggestion_ids: z.array(UuidSchema).max(CONCIERGE_MAX_LISTED_DISHES),
     pending_items: z.array(z.object({ suggestion_id: UuidSchema, menu_item_id: UuidSchema,
       name: z.string().max(120), quantity: z.number().int().min(1).max(99),
-      state_version: PositiveIntegerSchema, plan_id: UuidSchema.optional() }).strict()).max(8).optional(),
+      state_version: PositiveIntegerSchema, plan_id: UuidSchema.optional() }).strict()).max(CONCIERGE_MAX_LISTED_DISHES).optional(),
   })
   .strict();
 export type ConciergeV2SessionMutableState = z.infer<typeof ConciergeV2SessionMutableStateSchema>;

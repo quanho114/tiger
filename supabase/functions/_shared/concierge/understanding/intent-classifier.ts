@@ -1,9 +1,7 @@
 /**
  * Tiger Agent V3 — Phase 3: Intent classification.
  *
- * Canonical home of the deterministic turn classifier. Logic is verbatim
- * the legacy `turn-intent.ts` cascade — precedence documented below.
- * `turn-intent.ts` remains as a compat re-export.
+ * Canonical home of the deterministic turn classifier.
  *
  * Precedence (first match wins):
  *   greeting > identity > thanks > farewell (exact smalltalk)
@@ -49,14 +47,15 @@ export function classifyConciergeTurn(message: string, hasPendingSuggestion = fa
   if (/\b(?:phong rieng|phong vip)\b/.test(text)) return 'faq'
   if (classifyMemoryIntent(message) === 'faq') return 'faq'
   const hasParty = /\b\d{1,2}\s*(?:nguoi|khach)\b/.test(text)
-  const hasBudget = /\b\d+(?:[.,]\d+)?\s*(?:trieu|tr\d?|k|nghin|ngan|dong|vnd)\b/.test(text)
+  const hasBudget = /\b\d+(?:[.,]\d+)?\s*(?:trieu|tr\d{0,3}|tram|k|nghin|ngan|dong|vnd)\b/.test(text)
   if (hasParty && (hasBudget || /\b(?:co|them|voi)\s+(?:\d{1,2}\s*)?(?:be|tre|con)\b/.test(text))) return 'food'
   if (hasPendingSuggestion && hasBudget && /\b(?:ngan sach|budget|toi da|duoi|khoang|tam|con)\b/.test(text)) return 'food'
   if (isSpecialtyQuestion(message) || (hasPendingSuggestion && asksForOtherDishes(message)) || parseFoodExclusions(message).dislikes.length) return 'food'
   if (namedMenuQuery(message) || hasFoodOrDraftIntent(message) ||
-      /\b(?:bua|mam|tiec|khau phan|ngan sach|do an|mon|cay|chay|doi bung|gio nhap|gio hang|chot|pizza|combo)\b/.test(text) ||
+      /(?:^|[^\p{L}\p{N}])bia(?:$|[^\p{L}\p{N}])/iu.test(message) ||
+      /\b(?:bua|mam|tiec|khau phan|ngan sach|do an|do uong|thuc uong|nuoc uong|giai khat|uong|drink|drinks|beverage|ruou|suon|mon|cay|chay|doi bung|gio nhap|gio hang|chot|pizza|combo)\b/.test(text) ||
       /^(?:cho (?:toi|minh) |toi |minh )?(?:lay|them|goi|bo|xoa|doi|sua)\s+/.test(text) ||
       (hasPendingSuggestion && /^(?:ok|okay|dong y|lay mon nay|lay mon do|lay cai nay|khong|chua|dung|de xem|\d{1,2}\s*(?:nguoi|khach))$/.test(text))) return 'food'
-  if (/^(?:\d{1,2}\s*(?:nguoi|khach)(?:\s+(?:nha|a|nhe))?|(?:ngan sach(?: con)?|budget(?: con)?|con|toi da|duoi|khoang|tam)\s*\d+(?:[.,]\d+)?\s*(?:trieu|tr\d?|k|nghin|ngan|dong|vnd)(?:\s+thoi)?|(?:(?:co|them|voi)\s+(?:\d{1,2}\s*)?|\d{1,2}\s+)(?:be|tre|con)(?:\s+\d{1,2}\s*tuoi)?)$/.test(text)) return 'constraints'
+  if (/^(?:\d{1,2}\s*(?:nguoi|khach)(?:\s+(?:nha|a|nhe))?|(?:ngan sach(?: con)?|budget(?: con)?|con|toi da|duoi|khoang|tam)\s*\d+(?:[.,]\d+)?\s*(?:trieu|tr\d{0,3}|tram|k|nghin|ngan|dong|vnd)(?:\s+ruoi)?(?:\s+thoi)?|(?:(?:co|them|voi)\s+(?:\d{1,2}\s*)?|\d{1,2}\s+)(?:be|tre|con)(?:\s+\d{1,2}\s*tuoi)?)$/.test(text)) return 'constraints'
   return 'other'
 }

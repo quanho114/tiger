@@ -13,7 +13,30 @@ import { V2_TOOL_REGISTRY, validateV2Tool } from '../tool-registry.ts'
 import type { ModelTool } from '../context.ts'
 import { TOOL_POLICIES } from '../policy/confirmation-policy.ts'
 import { ToolGateway, type ToolObservation } from '../tools/gateway.ts'
-import { retrieveMenuCandidates } from '../menu-retrieval.ts'
+import {
+  extractPrimarySubjects,
+  filterByDishName,
+  filterBySubjects,
+  isDrinkCatalogItem,
+  isDrinkQuery,
+  type MenuItemCatalogExtended,
+  retrieveMenuCandidates,
+} from '../menu-retrieval.ts'
+import {
+  dislikeMatcher,
+  dishText,
+  foodText,
+  isSpecialtyDish,
+  isSpecialtyQuestion,
+  isVegetarianDish,
+  isVegetarianRequest,
+  mentionsFood,
+  parseFoodExclusions,
+  stripGreeting,
+  VEGETARIAN_PREFERENCE,
+} from '../understanding/food-language.ts'
+import { CONCIERGE_MAX_LISTED_DISHES } from '../../contracts/concierge-v2.ts'
+import { namesDish, resolveFoodTopic, wantsAllSpecialties } from './food-topic.ts'
 import { sanitizeCatalogText } from '../catalog-text.ts'
 import { buildMealPlans } from '../meal-planner.ts'
 import { getRestaurantInfo, restaurantFactField } from '../restaurant-info.ts'
@@ -49,6 +72,47 @@ async function lookupRestaurantEvidence(pool: TurnScope['pool'], query: string) 
 function requireKnowledge(scope: TurnScope) {
   if (!scope.knowledge) throw new Error('MISSING_KNOWLEDGE')
   return scope.knowledge
+}
+
+/** The accented form of what namedMenuQuery found: "bò", not "bo". */
+function namedDishWords(text: string): string | null {
+  const entity = namedMenuQuery(text)
+  if (!entity) return null
+  const words = foodText(stripGreeting(text)).words
+  const wanted = foodText(entity).words
+  const start = words.findIndex((_, index) => wanted.every((word, offset) => words[index + offset]?.plain === word.plain))
+  return start < 0 ? entity : words.slice(start, start + wanted.length).map((word) => word.raw).join(' ')
+}
+
+/** Dishes a request is about; the whole catalog when it names nothing in particular. */
+function dishesAbout(catalog: MenuItemCatalogExtended[], text: string, modelQuery?: string): MenuItemCatalogExtended[] {
+  const { rest, except } = parseFoodExclusions(text)
+  const typed = foodText(rest)
+  const fullNames = catalog.filter((item) => dishText(item).name.words.length > 0 && mentionsFood(typed, dishText(item).name))
+  let pool = catalog
+  if (except.length) {
+    const isExcepted = dislikeMatcher(except)
+    pool = pool.filter((item) => !isExcepted(item))
+  }
+  const specialty = isSpecialtyQuestion(text)
+  // Without accents "com chay" may be the full name of a crispy rice dish.
+  const vegetarian = isVegetarianRequest(text) && (typed.marked || !fullNames.length)
+  if (specialty) pool = pool.filter(isSpecialtyDish)
+  if (vegetarian) pool = pool.filter(isVegetarianDish)
+  const named = namedDishWords(text)?.replace(/(?<!\p{L})chay(?!\p{L})/gu, (word) => vegetarian ? '' : word).trim()
+  if (!specialty && !vegetarian && (isDrinkQuery(text) || isDrinkQuery(modelQuery) || isDrinkQuery(named))) {
+    return pool.filter((item) => isDrinkCatalogItem(item))
+  }
+  if (named && named !== 'cay') {
+    const found = filterByDishName(pool, named)
+    pool = found.length ? found : pool.filter((item) => fullNames.includes(item))
+  } else if (fullNames.length && !specialty && !vegetarian) pool = pool.filter((item) => fullNames.includes(item))
+  const plain = normalizeIntent(text)
+  if (/\b(?:mon|an|thich|vi) cay\b/.test(plain) && !/\b(?:khong|dung|tranh|kieng)\b/.test(plain)) {
+    pool = pool.filter((item) => (item.spice_level ?? 0) > 0)
+  }
+  const subjects = extractPrimarySubjects(text)
+  return subjects.length ? filterBySubjects(pool, subjects) : pool
 }
 
 /** Per-turn gateway: executors close over scope and read it at execute time. */
@@ -122,58 +186,84 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
     },
   })
 
-  const runCandidateRetrieval = async (args: unknown, isRecommend: boolean) => {
+  const searchMenu = async (args: unknown) => {
     const knowledge = requireKnowledge(scope)
     const message = scope.request.message ?? ''
     const text = scope.understanding ? scope.understanding.searchForm : normalizeIntent(message)
-    const search = !isRecommend ? (args as { query?: string; limit?: number; category_id?: string }) : undefined
+    const search = args as { query?: string; limit?: number; category_id?: string }
     const refersToViewedItem = Boolean(scope.request.page_context?.menu_item_id &&
       /\b(?:mon nay|cai nay|mon dang xem)\b/.test(text) &&
       /\b(?:gom|nguyen lieu|thanh phan|cay|gia|bao nhieu|giao duoc|co gi|lam tu|mo ta)\b/.test(text))
     const viewedItem = refersToViewedItem
       ? scope.catalog.find((item) => item.id === scope.request.page_context?.menu_item_id) : undefined
-    const query = viewedItem?.name || search?.query || message
-    const matches = scope.catalog.filter((i) => text.includes(normalizeIntent(i.name)))
-    const namedItem = namedMenuQuery(message)
-    const replacement = scope.next.pending_items?.length
-      ? /^(?:doi|thay)\s+mon\s+(.+?)(?:\s+(?:di|nhe|nha))?$/.exec(text) : null
-    const selection = viewedItem ? [viewedItem] : replacement ? scope.catalog : namedItem && namedItem !== 'cay'
-      ? scope.catalog.filter((item) => normalizeIntent(`${item.name} ${item.category_name ?? ''} ${(item.tags ?? []).join(' ')}`).includes(namedItem))
-      : matches.length ? matches : scope.catalog
-    // Apply explicit food preferences before ranking to avoid unrelated filler cards.
-    const protein = replacement || /\b(?:khong an|di ung|tranh|kieng|bo qua)\b/.test(text) ? undefined : /\b(?:mon|tu|an|thit) (ga|bo|heo|lon|tom|muc|vit|ca)\b/.exec(text)?.[1]
-    const wantsSpicy = /\b(?:mon|an|thich|vi) cay\b/.test(text) && !/\b(?:khong|dung|tranh|kieng|di ung)\b/.test(text)
-    const relevant = selection.filter(item => {
-      const words = normalizeIntent([item.name, ...(item.tags ?? [])].join(' ')).split(' ')
-      return (!protein || words.includes(protein)) && (!wantsSpicy || (item.spice_level ?? 0) > 0)
-    })
-    const candidates = await retrieveMenuCandidates(relevant, { query: query.slice(0, 200),
-      limit: isRecommend ? 8 : Math.min(search?.limit ?? 4, 4),
-      category_id: search?.category_id,
-      diversify_categories: isRecommend,
-      dislikes: scope.next.constraints.dislikes,
-      order_mode: scope.next.constraints.order_mode,
-      max_budget_vnd: scope.next.constraints.is_hard_budget ? scope.next.constraints.budget_vnd ?? undefined : undefined,
-      max_spice_level: scope.next.constraints.max_spice_level }, knowledge)
-    const plans = isRecommend
-      ? buildMealPlans(candidates.candidates, scope.next.constraints, knowledge) : []
-    return { candidates, plans, isRecommend }
+    const topic = resolveFoodTopic(scope)
+    const constraints = scope.next.constraints
+    const listsSpecialties = wantsAllSpecialties(topic)
+    const pending = scope.next.pending_items ?? []
+    const shown = new Set(pending.map((item) => item.menu_item_id))
+    const notShown = (items: MenuItemCatalogExtended[]) => items.filter((item) => !shown.has(item.id))
+    const vegetarianGuest = constraints.preferences.includes(VEGETARIAN_PREFERENCE) && !namesDish(topic.text)
+
+    // Pools to try in order; only a replacement may move on when its topic runs dry.
+    const pools: Array<{ items: MenuItemCatalogExtended[]; query: string }> = []
+    if (viewedItem) pools.push({ items: [viewedItem], query: viewedItem.name })
+    else if (topic.replacement) {
+      const related = topic.carried ? dishesAbout(scope.catalog, topic.text) : scope.catalog
+      pools.push({ items: notShown(related), query: '' })
+      pools.push({ items: related, query: '' })
+      if (topic.carried) pools.push({ items: notShown(scope.catalog), query: '' }, { items: scope.catalog, query: '' })
+    } else {
+      const ownRequest = !topic.carried && !topic.others && !listsSpecialties && !isVegetarianRequest(topic.text)
+      let items = topic.lost ? scope.catalog : dishesAbout(scope.catalog, topic.text, ownRequest ? search.query : undefined)
+      if (topic.lost) {
+        const categories = new Set(scope.catalog.filter((item) => shown.has(item.id)).map((item) => item.category_name))
+        if (categories.size === 1) items = items.filter((item) => categories.has(item.category_name))
+      }
+      if (topic.others) items = notShown(items)
+      const customerQuery = topic.lost ? '' : topic.text.slice(0, 200)
+      const modelQuery = ownRequest ? search.query : undefined
+      if (modelQuery) pools.push({ items, query: modelQuery })
+      // The model may search for words the menu does not use; the customer's own words are the second try.
+      pools.push({ items, query: customerQuery })
+    }
+
+    // Money for a whole mâm says nothing about the price of one dish.
+    const mealCeiling = constraints.is_hard_budget ? constraints.budget_vnd ?? undefined : undefined
+    const retrieve = (pool: typeof pools[number]) =>
+      retrieveMenuCandidates(vegetarianGuest ? pool.items.filter(isVegetarianDish) : pool.items, {
+        query: pool.query,
+        limit: listsSpecialties ? CONCIERGE_MAX_LISTED_DISHES : Math.min(search.limit ?? 4, 4),
+        category_id: topic.others || topic.replacement || listsSpecialties ? undefined : search.category_id,
+        include_variable_pricing: true,
+        dislikes: constraints.dislikes,
+        order_mode: constraints.order_mode,
+        max_budget_vnd: topic.itemPriceCeilingVnd ?? mealCeiling,
+        max_spice_level: constraints.max_spice_level }, knowledge)
+    let candidates = await retrieve(pools[0])
+    for (const pool of pools.slice(1)) {
+      if (candidates.candidates.length) break
+      candidates = await retrieve(pool)
+    }
+    return candidates
   }
 
   gateway.register({
     ...read('search_menu_items'),
     name: 'search_menu_items',
     execute: async (args) => {
-      const { candidates } = await runCandidateRetrieval(args, false)
-      return V2_TOOL_REGISTRY.search_menu_items.output.parse(candidates)
+      return V2_TOOL_REGISTRY.search_menu_items.output.parse(await searchMenu(args))
     },
   })
 
   gateway.register({
     ...read('recommend_meal'),
     name: 'recommend_meal',
-    execute: async (args) => {
-      const { candidates, plans } = await runCandidateRetrieval(args, true)
+    execute: async () => {
+      const candidates = await retrieveMenuCandidates(scope.catalog, {
+        limit: 8, diversify_categories: true, dislikes: scope.next.constraints.dislikes,
+        order_mode: scope.next.constraints.order_mode, max_spice_level: scope.next.constraints.max_spice_level,
+      }, requireKnowledge(scope))
+      const plans = buildMealPlans(candidates.candidates, scope.next.constraints, requireKnowledge(scope))
       return V2_TOOL_REGISTRY.recommend_meal.output.parse({ ...candidates, plans })
     },
   })
@@ -246,10 +336,11 @@ export function createTurnGateway(scope: TurnScope): ToolGateway {
   return gateway
 }
 
-export function computeEvidenceStatus(exchanges: ToolExchange[]): 'known' | 'unknown' | 'unavailable' {  return exchanges.some((exchange) => {
-    const value = exchange.result as { status?: string; candidates?: unknown[]; item?: unknown; orders?: unknown[]; addresses?: unknown[] } | null
+export function computeEvidenceStatus(exchanges: ToolExchange[]): 'known' | 'unknown' | 'unavailable' {
+  return exchanges.some((exchange) => {
+    const value = exchange.result as { status?: string; plans?: unknown[]; candidates?: unknown[]; item?: unknown; orders?: unknown[]; addresses?: unknown[] } | null
     return value?.status === 'unknown' || value?.status === 'unavailable' ||
-      (Array.isArray(value?.candidates) && value.candidates.length === 0) ||
+      (Array.isArray(value?.candidates) && value.candidates.length === 0 && !value.plans?.length) ||
       ('item' in (value ?? {}) && value?.item === null) ||
       (Array.isArray(value?.orders) && value.orders.length === 0) ||
       (Array.isArray(value?.addresses) && value.addresses.length === 0)
