@@ -10,6 +10,7 @@
 import type { ConciergeV2SessionConstraints } from '../../contracts/concierge-v2.ts'
 import { normalizeIntent } from './normalizer.ts'
 import type { ConstraintDelta } from './types.ts'
+import { parseFoodExclusions, VEGETARIAN_PREFERENCE, vegetarianStatement, withoutAllowedFoods } from './food-language.ts'
 
 const HARD_BUDGET_MARKERS = ['ngan sach', 'ngan sach con', 'toi da', 'duoi']
 
@@ -49,6 +50,12 @@ export function extractConstraintDelta(message: string): ConstraintDelta {
       }
     }
   }
+
+  const foods = parseFoodExclusions(message)
+  if (foods.dislikes.length) delta.dislikes = foods.dislikes
+  if (foods.allowed.length) delta.allowedFoods = foods.allowed
+  const vegetarian = vegetarianStatement(message)
+  if (vegetarian !== undefined) delta.vegetarian = vegetarian
   return delta
 }
 
@@ -81,6 +88,13 @@ export function mergeConstraintDelta(
   }
   if (delta.spice === 'clear') delete next.max_spice_level
   else if (delta.spice === 'zero') next.max_spice_level = 0
+  if (delta.allowedFoods) next.dislikes = withoutAllowedFoods(next.dislikes, delta.allowedFoods)
+  // At the cap the oldest entry goes: what the customer just said must survive.
+  if (delta.dislikes) next.dislikes = [...new Set([...next.dislikes, ...delta.dislikes])].slice(-12)
+  if (delta.vegetarian !== undefined) {
+    const others = next.preferences.filter((preference) => preference !== VEGETARIAN_PREFERENCE)
+    next.preferences = delta.vegetarian ? [...others, VEGETARIAN_PREFERENCE].slice(-12) : others
+  }
   if (delta.budgetVnd !== undefined) {
     next.budget_vnd = delta.budgetVnd
     next.is_hard_budget = HARD_BUDGET_MARKERS.includes(delta.budgetMarker ?? '') ||

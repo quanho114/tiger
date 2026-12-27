@@ -17,16 +17,17 @@
 
 import { normalizeIntent } from './normalizer.ts'
 import type { ConciergeTurnIntent } from './types.ts'
+import { asksForOtherDishes, isSpecialtyQuestion, parseFoodExclusions, stripGreeting } from './food-language.ts'
 import { classifyMemoryIntent, hasFoodOrDraftIntent } from '../memory-retrieval.ts'
 import { isDeliveryFeeQuestion, isRestaurantHoursQuestion } from '../restaurant-hours.ts'
 
 export type { ConciergeTurnIntent }
 
 export function namedMenuQuery(message: string): string | null {
-  const text = normalizeIntent(message)
+  const text = normalizeIntent(stripGreeting(message)).replace(/^[\s,.;:!-]+/, '')
   const entity = /^(?:(?:ben minh|quan minh) )?co (?:mon )?(.+?) (?:khong|k)$/.exec(text)?.[1] ??
     /^(.+?) (?:gia bao nhieu|bao nhieu|con (?:khong|k))$/.exec(text)?.[1]
-  if (!entity || /\b(?:nao|gi|ngon|khau vi|phu hop)\b/.test(entity) ||
+  if (!entity || /\b(?:nao|gi|ngon|khau vi|phu hop|khac|nua|dac san)\b/.test(entity) ||
       /\b(?:phong|wifi|xe|ban|nhac|ship|giao hang|dia chi|gio mo|gio dong)\b/.test(entity)) return null
   return entity
 }
@@ -51,6 +52,7 @@ export function classifyConciergeTurn(message: string, hasPendingSuggestion = fa
   const hasBudget = /\b\d+(?:[.,]\d+)?\s*(?:trieu|tr\d?|k|nghin|ngan|dong|vnd)\b/.test(text)
   if (hasParty && (hasBudget || /\b(?:co|them|voi)\s+(?:\d{1,2}\s*)?(?:be|tre|con)\b/.test(text))) return 'food'
   if (hasPendingSuggestion && hasBudget && /\b(?:ngan sach|budget|toi da|duoi|khoang|tam|con)\b/.test(text)) return 'food'
+  if (isSpecialtyQuestion(message) || (hasPendingSuggestion && asksForOtherDishes(message)) || parseFoodExclusions(message).dislikes.length) return 'food'
   if (namedMenuQuery(message) || hasFoodOrDraftIntent(message) ||
       /\b(?:bua|mam|tiec|khau phan|ngan sach|do an|mon|cay|chay|doi bung|gio nhap|gio hang|chot|pizza|combo)\b/.test(text) ||
       /^(?:cho (?:toi|minh) |toi |minh )?(?:lay|them|goi|bo|xoa|doi|sua)\s+/.test(text) ||
