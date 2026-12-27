@@ -160,7 +160,7 @@ describe('Concierge agent response quality', () => {
       message: 'Gợi ý mâm cho 3 người khoảng 500k' }, makeRecord(), pool,
     new ConciergeLlmOrchestrator({ customAdapter: adapter }))
     expect(call).toBe(2)
-    expect(prompts[1]).toContain('previous draft failed grounding checks')
+    expect(prompts[1]).toContain('previous reply failed grounding checks')
     expect(turn.result.message).toContain('Chi tiết đã xác minh')
     expect(turn.result.message).not.toContain('999999')
   })

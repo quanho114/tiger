@@ -9,7 +9,7 @@ import type { ConciergeLlmOrchestrator } from './llm.ts'
 import { normalizeIntent } from './understanding/normalizer.ts'
 import { understandTurn } from './understanding/engine.ts'
 import { mergeConstraintDelta } from './understanding/constraint-extractor.ts'
-import { safeConversationReply, safeGroundedReply } from './response-guard.ts'
+import { checkConversationReply, checkGroundedReply, PROBLEM_HINTS, type GuestFacts, type ReplyCheck } from './response-guard.ts'
 import { suggestConciergeActions } from './suggested-actions.ts'
 import { resolveCapabilityContext } from './capabilities/resolver.ts'
 import { resolveRoute, isAccountRead } from './orchestration/capability-router.ts'
@@ -38,10 +38,11 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
   let contextTrimmed = false
   let delegate: ConciergeLlmOrchestrator | undefined
   const getDelegate = async () => delegate ??= await createTurnOrchestrator(pool, injected)
-  const askModel = async (prompt: string, tools: typeof V2_READ_TOOLS = [], exchanges: ToolExchange[] = []) => {
-    const context = buildConciergeContext({ state: scope.next, message: prompt, tools, exchanges, pageContext: request.page_context })
+  const askModel = async (prompt: string, tools: typeof V2_READ_TOOLS = [], exchanges: ToolExchange[] = [], retry = false) => {
+    const context = buildConciergeContext({ state: scope.next, message: prompt, tools, exchanges, pageContext: request.page_context,
+      targetTokens: budget.shareFor(tools.length ? 'plan' : retry ? 'retry' : 'reply') })
     contextTrimmed ||= context.trimmed
-    budget.consume(context.inputTokens)
+    budget.consume(context.inputTokens, retry)
     onActivity?.('thinking')
     const response = await withToolTimeout((await getDelegate()).orchestrateTurn(prompt, [], {
       bounded: context, signal, requestId: request.request_id,
@@ -49,25 +50,27 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     budget.recordUsage(response.tokens_used)
     return response
   }
-  const modelConversation = async (prompt: string) => {
-    const response = await askModel(prompt)
-    const reply = safeConversationReply(response.reply_text)
-    if (!reply) throw new AppError('UNSAFE_CONCIERGE_RESPONSE', 'Không thể tạo phản hồi an toàn từ câu trả lời của trợ lý.', 502)
-    result.message = reply
-    onSafeText?.(reply)
+  /** What the guest said or confirmed, so the reply may repeat it. */
+  const guestFacts = (): GuestFacts => {
+    const { adults, children, party_size_confirmed: confirmed, budget_vnd: amount } = scope.next.constraints
+    return { message, quantities, party: confirmed ? [adults + children, adults, children] : [], budget: amount == null ? [] : [amount] }
   }
-  const modelGroundedReply = async (prompt: string, exchanges: ToolExchange[], evidenceStatus: 'known' | 'unknown' | 'unavailable' = 'known') => {
-    const evidence = JSON.stringify(exchanges.map(exchange => exchange.result))
-    const compositionExchanges = compactToolExchanges(exchanges)
-    let response = await askModel(prompt, [], compositionExchanges)
-    let reply = safeGroundedReply(response.reply_text, evidence, evidenceStatus)
-    if (!reply) {
-      response = await askModel(`${prompt}\nThe previous draft failed grounding checks. Correct it using only the verified evidence; abstain if needed.`, [], compositionExchanges)
-      reply = safeGroundedReply(response.reply_text, evidence, evidenceStatus)
+  const reply = async (prompt: string, exchanges: ToolExchange[], check: (text: string) => ReplyCheck, failure: string) => {
+    let checked = check((await askModel(prompt, [], exchanges)).reply_text)
+    if (checked.problem) {
+      const retryPrompt = `${prompt}\n(The previous reply failed grounding checks: ${PROBLEM_HINTS[checked.problem]}. Write a new reply to the guest without mentioning this.)`
+      checked = check((await askModel(retryPrompt, [], exchanges, true)).reply_text)
     }
-    if (!reply) throw new AppError('UNSAFE_CONCIERGE_RESPONSE', 'Trợ lý không tạo được câu trả lời có căn cứ.', 502)
-    result.message = reply
-    onSafeText?.(reply)
+    if (checked.reply === null) throw new AppError('UNSAFE_CONCIERGE_RESPONSE', failure, 502)
+    result.message = checked.reply
+    onSafeText?.(checked.reply)
+  }
+  const modelConversation = (prompt: string) =>
+    reply(prompt, [], (text) => checkConversationReply(text, guestFacts()), 'Không thể tạo phản hồi an toàn từ câu trả lời của trợ lý.')
+  const modelGroundedReply = (prompt: string, exchanges: ToolExchange[], evidenceStatus: 'known' | 'unknown' | 'unavailable' = 'known') => {
+    const evidence = JSON.stringify(exchanges.map(exchange => exchange.result))
+    return reply(prompt, compactToolExchanges(exchanges), (text) => checkGroundedReply(text, evidence, evidenceStatus, guestFacts()),
+      'Trợ lý không tạo được câu trả lời có căn cứ.')
   }
   const finish = () => {
     result.suggested_actions = suggestConciergeActions(result, scope.next)
@@ -85,6 +88,8 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
   const text = understanding ? understanding.searchForm : normalizeIntent(message)
   const turnIntent = understanding?.intent ?? null
   const dishReply = understanding?.dishReply ?? 'none'
+  // "lấy 2 ếch chiên giòn": the reply may repeat the customer's own small quantity.
+  const quantities = dishReply === 'named' || dishReply === 'confirm' ? text.match(/\b\d{1,2}\b/g) ?? [] : []
   const meal = resolveMealTurn({ message, understanding, constraints: next.constraints, pending: next.pending_items, transcript: next.transcript })
   if (meal) next.constraints = meal.constraints
   else if (understanding) {
