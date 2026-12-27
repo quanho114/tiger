@@ -20,7 +20,7 @@ import type { MealRole } from '../types.ts'
 import { upsertServingProfile } from './profile-repository.ts'
 import { upsertTasteProfile } from './taste-repository.ts'
 import { getMenuSnapshot } from './domain.ts'
-import { normalizeIntent } from '../draft-intent.ts'
+import { normalizeIntent } from '../understanding/normalizer.ts'
 
 const MEAL_ROLES: MealRole[] = ['main_protein', 'carb', 'vegetable', 'soup_hotpot', 'side', 'dessert', 'drink', 'alcohol', 'set']
 

@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import { getServiceTimeContext } from '../schedule.ts'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 
 export function isRestaurantHoursQuestion(message: string): boolean {
   const text = normalizeIntent(message)

@@ -12,7 +12,6 @@ export const ConciergeMetricsSchema = z.object({
   summary_used: z.boolean().default(false),
   context_trimmed: z.boolean().default(false),
   safety_blocks: z.number().int().nonnegative().default(0),
-  draft: z.boolean().default(false), handoff: z.boolean().default(false),
 }).strict()
 
 export function emitConciergeMetric(value: z.input<typeof ConciergeMetricsSchema>, sink: (value: unknown) => void = console.info) {

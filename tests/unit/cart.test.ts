@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import { CartProvider, useCart } from '@/features/cart'
 import {
   createDefaultCartState,
   getStoredCart,
@@ -119,6 +121,42 @@ describe('Cart Storage & Persistence (Invariant V12)', () => {
     expect(retrieved?.items).toHaveLength(1)
     expect(retrieved?.items[0].dishId).toBe('valid-dish')
     expect(retrieved?.items[0].quantity).toBe(3)
+  })
+
+  it('loads carts saved with the retired appliedHandoffs field and keeps their items', () => {
+    const items = [
+      { dishId: 'dish-1', quantity: 2, note: 'Ít cay', dishSnapshot: { id: 'dish-1', name: 'Bò', price: 100000 } },
+      { dishId: 'dish-2', quantity: 1 },
+    ]
+    window.localStorage.setItem('tiger_cart_draft_v1', JSON.stringify({
+      version: 1,
+      updatedAt: Date.now(),
+      context: { mode: 'delivery' },
+      items,
+      orderNote: 'Giao trước 12h',
+      appliedHandoffs: ['handoff_abcdefghijklmnop'],
+    }))
+
+    const { result } = renderHook(() => useCart(), { wrapper: CartProvider })
+    expect(result.current.cartItems.map((item) => [item.dish.id, item.quantity, item.note])).toEqual([
+      ['dish-1', 2, 'Ít cay'],
+      ['dish-2', 1, undefined],
+    ])
+    expect(result.current.subtotal).toBe(200000)
+    expect(getStoredCart()).toMatchObject({ items, orderNote: 'Giao trước 12h' })
+    expect(getStoredCart()).not.toHaveProperty('appliedHandoffs')
+  })
+
+  it('applies and persists cart edits batched in the same event', () => {
+    const dish = { id: 'dish-1', name: 'Bò', price: 100000, image: '', category: '', description: '', modes: ['delivery' as const] }
+    const { result } = renderHook(() => useCart(), { wrapper: CartProvider })
+    act(() => {
+      result.current.add(dish, 'Ít cay', 1)
+      result.current.add(dish, 'Không hành', 2)
+      result.current.updateQty('dish-1', 1, 'Ít cay')
+    })
+    expect(result.current.cartItems.map((item) => [item.note, item.quantity])).toEqual([['Ít cay', 2], ['Không hành', 2]])
+    expect(getStoredCart()?.items.map((item) => item.quantity)).toEqual([2, 2])
   })
 
   it('clears stored cart correctly', () => {

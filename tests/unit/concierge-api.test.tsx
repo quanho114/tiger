@@ -5,7 +5,7 @@ import { sendConciergeAction, prepareConciergeClaim, claimConciergeSession, send
 import { useConcierge } from '@/features/concierge/useConcierge'
 import { ConciergeV2TurnRequestSchema } from '@contracts/concierge-v2'
 
-const cart = vi.hoisted(() => ({ add: vi.fn(), applyHandoff: vi.fn(), setCartOpen: vi.fn() }))
+const cart = vi.hoisted(() => ({ add: vi.fn(), setCartOpen: vi.fn() }))
 const authState = vi.hoisted(() => ({ listener: null as null | ((event: string, session: { user: { id: string } } | null) => void) }))
 vi.mock('@/features/cart', () => ({ useCart: () => cart }))
 vi.mock('@/shared/lib/supabase', () => ({
@@ -28,25 +28,7 @@ const session = {
   idle_expires_at: new Date(Date.now() + 3600000).toISOString(),
   absolute_expires_at: new Date(Date.now() + 7200000).toISOString(),
 }
-const addition = {
-  proposal_id: 'proposal-1',
-  items: [
-    {
-      menu_item_id: '22222222-2222-4222-8222-222222222222',
-      item_name: 'Món thử',
-      quantity: 3,
-      note: 'Ít cay',
-      unit_price_vnd: 120000,
-    },
-  ],
-}
-const handoff = {
-  handoff_id: 'handoff_abcdefghijklmnop', draft_id: session.session_id, draft_version: 3,
-  expires_at: new Date(Date.now() + 60000).toISOString(), replay: false,
-  lines: [{ menu_item_id: addition.items[0].menu_item_id, name: 'Món thử', quantity: 3, note: 'Ít cay', price_vnd: 120000,
-    availability: 'available', price_status: 'current', allergy_status: 'verified_safe' }],
-}
-const handoffAction = { type: 'handoff_draft' as const, draft_id: session.session_id, draft_version: 3, order_mode: 'delivery' as const }
+const clarification = { type: 'answer_clarification' as const, choice_field: 'guests' as const, choice_value: '4' }
 const reply = (extra = {}) => ({
   protocol_version: 'concierge-v2',
   request_id: crypto.randomUUID(),
@@ -73,23 +55,23 @@ beforeEach(() => {
   clearConciergeStreamRecovery()
   authState.listener = null
   localStorage.clear()
-  transport = vi.fn(respond({ handoff }))
+  transport = vi.fn(respond())
   vi.stubGlobal('fetch', transport)
 })
 afterEach(() => vi.unstubAllGlobals())
 
-it('sends the draft handoff through the real client and preserves authoritative cart lines', async () => {
+it('sends an action with its session and expected version through the real client', async () => {
   const result = await sendConciergeAction({
     ...reference,
-    action: handoffAction,
+    action: clarification,
   })
   expect(transport.mock.calls[0][0]).toContain('/concierge/action')
   expect(JSON.parse(transport.mock.calls[0][1].body)).toMatchObject({
     expected_state_version: 2,
     session: { session_id: session.session_id },
-    action: handoffAction,
+    action: clarification,
   })
-  expect(result.handoff).toEqual(handoff)
+  expect(result.message).toBe('Đã xử lý')
 })
 
 it('stores only a short-lived claim ticket across login and removes it after claim', async () => {
@@ -97,7 +79,7 @@ it('stores only a short-lived claim ticket across login and removes it after cla
   transport.mockImplementation(async (url: string) => new Response(JSON.stringify(url.endsWith('/prepare-claim')
     ? { ticket }
     : { session: { ...session, session_capability: `csc_${'c'.repeat(64)}` },
-        transcript: [{ role: 'user', content: '4 người nha' }], draft: null })))
+        transcript: [{ role: 'user', content: '4 người nha' }] })))
   await prepareConciergeClaim({ session_id: session.session_id, session_capability: session.session_capability })
   expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.getItem(localStorage.key(index)!)).join(''))
     .not.toContain(session.session_capability)
@@ -112,7 +94,7 @@ it('keeps the active guest conversation when the same browser signs in', async (
     if (url.endsWith('/prepare-claim')) return new Response(JSON.stringify({ ticket }))
     if (url.endsWith('/claim')) return new Response(JSON.stringify({ session: { ...session, state_version: 3,
       session_capability: rotated }, transcript: [{ role: 'user', content: '4 người nha' },
-        { role: 'assistant', content: 'Đã xử lý' }], draft: null }))
+        { role: 'assistant', content: 'Đã xử lý' }] }))
     return respond()(url, options)
   })
   const { result } = renderHook(() => useConcierge())
@@ -137,24 +119,6 @@ it.each([
     },
   })
   expect(transport).toHaveBeenCalledTimes(1)
-})
-
-it('forwards the same handoff ID and exact lines to the atomic cart merge on replay', async () => {
-  const { result } = renderHook(() => useConcierge())
-  transport.mockImplementationOnce(respond())
-  await act(async () => {
-    await result.current.sendMessage('Gợi ý món')
-  })
-  await act(async () => {
-    await result.current.sendAction(handoffAction)
-  })
-  await act(async () => {
-    await result.current.sendAction(handoffAction)
-  })
-  expect(cart.add).not.toHaveBeenCalled()
-  expect(cart.applyHandoff).toHaveBeenCalledTimes(2)
-  expect(cart.applyHandoff).toHaveBeenNthCalledWith(1, handoff)
-  expect(cart.applyHandoff).toHaveBeenNthCalledWith(2, handoff)
 })
 
 it('serializes feedback with other session mutations', async () => {
@@ -194,16 +158,32 @@ it('reuses the action request ID after a lost response so the server can replay 
   })
   transport.mockRejectedValueOnce(new TypeError('Network response lost'))
   await act(async () => {
-    await expect(result.current.sendAction(handoffAction)).resolves.toBe(false)
+    await expect(result.current.sendAction(clarification)).resolves.toBe(false)
   })
   expect(cart.add).not.toHaveBeenCalled()
   await act(async () => {
-    await result.current.sendAction(handoffAction)
+    await result.current.sendAction(clarification)
   })
   const original = JSON.parse(transport.mock.calls[1][1].body)
   const retry = JSON.parse(transport.mock.calls[2][1].body)
   expect(retry).toEqual(original)
-  expect(cart.applyHandoff).toHaveBeenCalledWith(handoff)
+  expect(result.current.hasPendingAction).toBe(false)
+  expect(result.current.messages.at(-1)).toMatchObject({ text: 'Đã xử lý', delivery: 'complete' })
+})
+
+it('blocks a different action while one is pending and retries the pending one unchanged', async () => {
+  const { result } = renderHook(() => useConcierge())
+  await act(async () => { await result.current.sendMessage('Gợi ý món') })
+  transport.mockRejectedValueOnce(new TypeError('Network response lost'))
+  await act(async () => { await result.current.sendAction(clarification) })
+  expect(result.current.hasPendingAction).toBe(true)
+  await act(async () => {
+    await expect(result.current.sendAction({ ...clarification, choice_value: '6' })).resolves.toBe(false)
+  })
+  expect(transport).toHaveBeenCalledTimes(2)
+  await act(async () => { await expect(result.current.retryPendingAction()).resolves.toBe(true) })
+  expect(JSON.parse(transport.mock.calls[2][1].body)).toEqual(JSON.parse(transport.mock.calls[1][1].body))
+  expect(result.current.hasPendingAction).toBe(false)
 })
 
 it('retains the user message and reuses one assistant bubble when retrying', async () => {
@@ -247,12 +227,14 @@ it('stops reception and reconciles a committed response without reexecuting a mu
     options.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
   }))
   let pending!: Promise<boolean>
-  act(() => { pending = result.current.sendAction(handoffAction) })
+  act(() => { pending = result.current.sendAction(clarification) })
   await waitFor(() => expect(transport).toHaveBeenCalledTimes(2))
   act(() => result.current.stopResponse())
   await act(async () => { await pending })
-  expect(JSON.parse(transport.mock.calls[2][1].body)).toMatchObject({ recover_only: true, action: handoffAction })
-  expect(cart.applyHandoff).toHaveBeenCalledOnce()
+  expect(JSON.parse(transport.mock.calls[2][1].body)).toMatchObject({ recover_only: true, action: clarification })
+  expect(transport).toHaveBeenCalledTimes(3)
+  expect(result.current.messages.filter(message => message.sender === 'concierge')).toHaveLength(2)
+  expect(result.current.messages.at(-1)).toMatchObject({ text: 'Đã xử lý', delivery: 'complete' })
   expect(result.current.isLoading).toBe(false)
   expect(result.current.hasPendingAction).toBe(false)
 })

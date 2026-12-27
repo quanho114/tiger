@@ -82,7 +82,6 @@ describe('Concierge agent response quality', () => {
     expect(calls[1].message).toContain('4 người ăn gì')
     expect(turn.result.message).toContain('khẩu vị')
     expect(turn.result.cards.length).toBeGreaterThan(0)
-    expect(turn.next.draft).toBeNull()
     expect(turn.next.constraints).toMatchObject({ adults: 4, max_spice_level: 0, budget_vnd: 500000 })
   })
 

@@ -23,7 +23,7 @@ import {
   RESTAURANT_KNOWLEDGE_DOCS,
   type KnowledgeDocument,
 } from './knowledge.ts'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 
 export interface RAGSearchResult {
   document: KnowledgeDocument

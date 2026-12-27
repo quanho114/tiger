@@ -203,40 +203,33 @@ describe('V03 real PostgreSQL request path', () => {
     expect(mismatch.data.error.code).toBe('IDEMPOTENCY_MISMATCH')
   })
 
-  async function selectedDraft() {
+  it('rejects the retired draft cart requests without writing anything', async () => {
     const first = await send(turn())
-    const delivery = await pool.query('SELECT id FROM public.menu_items WHERE allow_delivery = true')
-    const suggestion = first.data.cards.find((c: { type: string; item: { id: string } }) => c.type === 'draft_suggestion' && delivery.rows.some(row => row.id === c.item.id))
-    expect(suggestion).toBeDefined()
-    const session = { session_id: first.data.session.session_id, session_capability: first.data.session.session_capability }
-    const selected = await send({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), session,
-      expected_state_version: first.data.session.state_version, draft_operation: { type: 'add_item',
-        pending_suggestion_id: suggestion.suggestion_id, menu_item_id: suggestion.item.id, quantity: 2, note: 'Ít cay' } }, undefined, 'action')
-    expect(selected.response.status).toBe(200)
-    expect(selected.data.handoff).toBeUndefined()
-    const reviewed = await send({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), session,
-      expected_state_version: selected.data.session.state_version, action: { type: 'review_draft' } }, undefined, 'action')
-    expect(reviewed.data.draft.review_state).toBe('ready_for_review')
-    return { session, reviewed, suggestion }
-  }
-
-  it('hands off only a reviewed draft, replays once and fences concurrent additions', async () => {
     const before = await counts()
-    const { session, reviewed, suggestion } = await selectedDraft()
-    const body = { protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), session,
-      expected_state_version: reviewed.data.session.state_version,
-      action: { type: 'handoff_draft', draft_id: reviewed.data.draft.draft_id, draft_version: reviewed.data.draft.version, order_mode: 'delivery' } }
-    expect((await send(body, getUserToken('customerA'), 'action')).response.status).toBe(403)
-    const results = await Promise.all([send(body, undefined, 'action'), send({ ...body, request_id: crypto.randomUUID() }, undefined, 'action')])
-    expect(results.map(r => r.response.status).sort()).toEqual([200, 409])
-    const winner = results.find(r => r.response.ok)!
-    expect(winner.data.phase).toBe('HANDOFF_TO_CART')
-    expect(winner.data.handoff.lines).toMatchObject([{ menu_item_id: suggestion.item.id, quantity: 2, note: 'Ít cay', price_vnd: suggestion.item.price_vnd }])
-    expect((await send({ ...body, request_id: winner.data.request_id }, undefined, 'action')).data).toEqual(winner.data)
-    const duplicate = await send({ ...body, request_id: crypto.randomUUID(), expected_state_version: winner.data.session.state_version }, undefined, 'action')
-    expect(duplicate.data.handoff.handoff_id).toBe(winner.data.handoff.handoff_id)
-    expect(duplicate.data.handoff.replay).toBe(true)
+    const session = { session_id: first.data.session.session_id, session_capability: first.data.session.session_capability }
+    const base = { protocol_version: 'concierge-v2', session, expected_state_version: first.data.session.state_version }
+    const id = crypto.randomUUID()
+    for (const retired of [
+      { draft_operation: { type: 'add_item', pending_suggestion_id: id, menu_item_id: id, quantity: 2, note: '' } },
+      { action: { type: 'review_draft' } },
+      { action: { type: 'accept_meal_plan', plan_id: id, suggestion_ids: [id] } },
+      { action: { type: 'handoff_draft', draft_id: id, draft_version: 1, order_mode: 'delivery' } },
+    ]) expect((await send({ ...base, ...retired, request_id: crypto.randomUUID() }, undefined, 'action')).response.status).toBe(400)
+    expect(await store.read(session, { authenticated_user_id: null })).toMatchObject({ ok: true, record: { state_version: first.data.session.state_version } })
     expect(await counts()).toEqual(before)
+  })
+
+  it('loads and answers a session stored with a legacy draft', async () => {
+    const first = await send(turn())
+    const session = { session_id: first.data.session.session_id, session_capability: first.data.session.session_capability }
+    const raw = JSON.parse((await backend.read(session.session_id))!)
+    const draft = { draft_id: crypto.randomUUID(), version: 1, review_state: 'building', items: [], blocked_items: [], subtotal_vnd: 0, exported_version: null }
+    raw.draft = draft
+    raw.idempotency[0].result = { ...raw.idempotency[0].result, draft, phase: 'BUILDING_DRAFT' }
+    await pool.query('UPDATE public.concierge_v2_sessions SET record = $2 WHERE session_id = $1', [session.session_id, JSON.stringify(raw)])
+    const answer = await send({ ...turn('Giờ mở cửa'), session, expected_state_version: first.data.session.state_version })
+    expect(answer.response.status).toBe(200)
+    expect(JSON.parse((await backend.read(session.session_id))!)).not.toHaveProperty('draft')
   })
 
   it('validates clarification and rejects foreign proposals and transactional actions through HTTP', async () => {
@@ -262,40 +255,6 @@ describe('V03 real PostgreSQL request path', () => {
     } }, undefined, 'action')
     expect(clarified.response.status).toBe(200)
     expect(await store.read(session, { authenticated_user_id: null })).toMatchObject({ ok: true, record: { constraints: { adults: 4 } } })
-  })
-
-  it.each(['expired', 'unavailable', 'price_changed', 'allergy'] as const)('revalidates %s draft before returning cart lines', async scenario => {
-    const { session, reviewed } = await selectedDraft()
-    const actor = { authenticated_user_id: null }
-    const loaded = await store.read(session, actor)
-    if (!loaded.ok) throw new Error(loaded.error.code)
-    const { recordMutable } = await import('../../supabase/functions/_shared/concierge/orchestrator.ts')
-    const next = recordMutable(loaded.record)
-    if (scenario === 'unavailable') next.draft!.items[0].menu_item_id = crypto.randomUUID()
-    if (scenario === 'price_changed') next.draft!.items[0].unit_price_vnd += 1000
-    if (scenario === 'allergy') next.constraints.allergies = ['unverified-allergen']
-    const seeded = await store.compareAndSwap({ reference: session, actor, expected_state_version: loaded.record.state_version,
-      request_id: crypto.randomUUID(), operation_hash: 'b'.repeat(64), next,
-      result: { response_id: crypto.randomUUID(), phase: 'REVIEWING', message: '', cards: [], warnings: [] } })
-    expect(seeded.ok).toBe(true)
-    const body = { protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), session,
-      expected_state_version: loaded.record.state_version + 1, action: { type: 'handoff_draft',
-        draft_id: scenario === 'expired' ? crypto.randomUUID() : next.draft!.draft_id,
-        draft_version: next.draft!.version, order_mode: 'delivery' } }
-    const rejected = await send(body, undefined, 'action')
-    expect(rejected.response.status).toBe(scenario === 'expired' ? 409 : 200)
-    expect(rejected.data.handoff).toBeUndefined()
-    if (scenario === 'expired') expect(rejected.data.error.code).toBe('INVALID_HANDOFF')
-    else expect(rejected.data.draft.blocked_items).toHaveLength(1)
-    if (scenario === 'price_changed') {
-      const review = await send({ ...body, expected_state_version: rejected.data.session.state_version, request_id: crypto.randomUUID(), action: { type: 'review_draft' } }, undefined, 'action')
-      expect(review.data.draft.items).toHaveLength(reviewed.data.draft.items.length)
-      expect(review.data.draft.blocked_items[0].reason).toBe('PRICE_CHANGED')
-      const accepted = await send({ ...body, request_id: crypto.randomUUID(), expected_state_version: review.data.session.state_version,
-        action: { type: 'accept_prices', draft_version: review.data.draft.version } }, undefined, 'action')
-      expect(accepted.data.draft.review_state).toBe('ready_for_review')
-      expect(accepted.data.handoff).toBeUndefined()
-    }
   })
 
   it.each([

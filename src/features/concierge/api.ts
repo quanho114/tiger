@@ -150,13 +150,13 @@ export function sendConciergeChat(payload: ConciergeRequestPayload, signal?: Abo
 export function sendConciergeAction(payload: ConciergeRequestPayload, signal?: AbortSignal, onActivity?: (activity: ConciergeV2Activity) => void) {
   const action = payload.action
   if (
-    !payload.draft_operation && (!action ||
+    !action ||
     ![
-      'open_conversation', 'refresh_session', 'review_draft', 'accept_meal_plan', 'accept_prices', 'handoff_draft',
+      'open_conversation', 'refresh_session',
       'reset_conversation',
       'feedback_proposal',
       'answer_clarification',
-    ].includes(action.type))
+    ].includes(action.type)
   ) {
     return Promise.reject(new Error('Vui lòng xác nhận tại giỏ hàng hoặc trang đặt bàn.'))
   }
@@ -165,9 +165,8 @@ export function sendConciergeAction(payload: ConciergeRequestPayload, signal?: A
     request_id: payload.request_id ?? crypto.randomUUID(),
     ...reference(payload),
     page_context: payload.page_context,
-    draft_operation: payload.draft_operation,
     action:
-      action?.type === 'feedback_proposal'
+      action.type === 'feedback_proposal'
         ? {
             type: 'feedback_proposal',
             proposal_id: action.proposal_id,

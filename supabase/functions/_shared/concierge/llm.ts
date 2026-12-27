@@ -53,7 +53,6 @@ async function readProviderStream(response: Response, onEvent: (event: string, d
 export type LlmProvider = 'stub' | 'openai' | 'anthropic' | 'gemini'
 
 export const TOOL_ALLOWLIST = [
-  'add_draft_item', 'remove_draft_item', 'update_draft_quantity', 'get_draft_cart', 'calculate_draft_total',
   'search_menu_items',
   'get_menu_item',
   'recommend_meal',

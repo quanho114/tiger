@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import { z } from 'zod'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 import { readRestaurantHours } from './restaurant-hours.ts'
 
 export const RestaurantInfoFieldSchema = z.enum([

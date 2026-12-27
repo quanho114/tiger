@@ -16,7 +16,7 @@ import type { TurnScope } from '../turn-context.ts'
 import type { ModelToolCall } from '../tool-runner.ts'
 
 function showPrice(scope: TurnScope): boolean {
-  const text = scope.understanding?.normalized.searchForm ?? ''
+  const text = scope.understanding?.searchForm ?? ''
   return scope.next.constraints.budget_vnd != null ||
     /\b(?:gia(?! dinh| vi)|bao nhieu(?! nguoi| khach| phan)|tien|ngan sach|re|tiet kiem|binh dan|vua tui|vi mong|dat qua|price|cheap|cost|\d+\s*(?:k|trieu|dong|vnd))\b/.test(text)
 }
@@ -54,7 +54,7 @@ export function activeToolsFor(
 
 export function applyMenuItemObservation(scope: TurnScope, exchange: ToolExchange): void {
   const message = scope.request.message ?? ''
-  const text = scope.understanding ? scope.understanding.normalized.searchForm : message
+  const text = scope.understanding ? scope.understanding.searchForm : message
   const verified = V2_TOOL_REGISTRY.get_menu_item.output.parse(exchange.result)
   const spiceOnly = /\bcay\b/.test(text) && !/\b(?:gom|nguyen lieu|thanh phan|gia|bao nhieu|mo ta)\b/.test(text)
   if (verified.item && !spiceOnly) {

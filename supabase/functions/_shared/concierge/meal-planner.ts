@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ConciergeV2MenuCandidateSchema, type ConciergeV2MenuCandidate, type ConciergeV2SessionConstraints } from '../contracts/concierge-v2.ts'
 import type { KnowledgeSnapshot } from './knowledge.ts'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 
 export const MealPlanSchema = z.object({
   lines: z.array(z.object({ item: ConciergeV2MenuCandidateSchema, quantity: z.number().int().min(1).max(99) }).strict()).min(2).max(3),

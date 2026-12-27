@@ -100,8 +100,7 @@ export async function handleConciergeRoutes({
           message: 'Yêu cầu trợ lý không hợp lệ.',
         })
       }
-      if ((flags.ordering_disabled && parsed.data.action?.type === 'handoff_draft') ||
-          (flags.recommendation_disabled && parsed.data.message && understandTurn(parsed.data.message).intent === 'food')) {
+      if (flags.recommendation_disabled && parsed.data.message && understandTurn(parsed.data.message).intent === 'food') {
         throw new ConciergeRuntimeError({ code: 'DEPENDENCY_UNAVAILABLE', message: 'Chức năng này đang tạm dừng. Bạn vẫn có thể chọn món trực tiếp từ thực đơn.' })
       }
       if (actor.userId) {
@@ -170,10 +169,6 @@ export async function handleConciergeRoutes({
           STATE_CONFLICT: 409,
           IDEMPOTENCY_MISMATCH: 409,
           DEPENDENCY_UNAVAILABLE: 503,
-          PRICE_CHANGED: 409,
-          ITEM_UNAVAILABLE: 409,
-          ALLERGY_UNVERIFIED: 409,
-          INVALID_HANDOFF: 409,
           TURN_CANCELLED: 409,
         }[runtimeError.detail.code as string] ?? 500
       const envelope = ConciergeV2ErrorEnvelopeSchema.parse({

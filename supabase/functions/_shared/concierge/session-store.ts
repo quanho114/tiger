@@ -2,7 +2,6 @@ import { timingSafeEqualString } from '../crypto.ts'
 import {
   ConciergeV2SessionCreateInputSchema,
   ConciergeV2SessionMutationInputSchema,
-  ConciergeV2SessionRecordSchema,
   type ConciergeV2ActorBinding,
   type ConciergeV2Error,
   type ConciergeV2SessionCreateInput,
@@ -15,6 +14,7 @@ import {
   type ConciergeV2SessionReference,
   type ConciergeV2SessionStore,
 } from '../contracts/concierge-v2.ts'
+import { parseStoredSession } from './stored-session.ts'
 
 const IDLE_TIMEOUT_MS = 45 * 60 * 1000
 const ABSOLUTE_TIMEOUT_MS = 4 * 60 * 60 * 1000
@@ -104,15 +104,6 @@ function nextIdleExpiry(now: Date, absoluteExpiry: Date): Date {
   return idleExpiry.getTime() < absoluteExpiry.getTime() ? idleExpiry : absoluteExpiry
 }
 
-function parseRecord(raw: string): ConciergeV2SessionRecord | null {
-  try {
-    const parsed = ConciergeV2SessionRecordSchema.safeParse(JSON.parse(raw))
-    return parsed.success ? parsed.data : null
-  } catch {
-    return null
-  }
-}
-
 function serialize(record: ConciergeV2SessionRecord): string {
   return JSON.stringify(record)
 }
@@ -158,7 +149,7 @@ export class InMemoryConciergeV2SessionBackend implements ConciergeV2SessionBack
       return null
     }
 
-    const record = parseRecord(raw)
+    const record = parseStoredSession(raw)
     if (!record || hasExpired(record, this.clock.now())) {
       this.records.delete(sessionId)
       return null
@@ -206,7 +197,7 @@ class SessionStore implements ConciergeV2SessionStore {
         return { ok: false, error: expiredError() }
       }
 
-      const record = parseRecord(raw)
+      const record = parseStoredSession(raw)
       if (!record) {
         await this.backend.delete(reference.session_id)
         return { ok: false, error: internalError() }
@@ -292,7 +283,7 @@ class SessionStore implements ConciergeV2SessionStore {
   }
 
   private mutate(raw: string | null, input: ConciergeV2SessionMutationInput, capabilityHash: string): { next: string | null; result: ConciergeV2SessionMutationResult } {
-    const record = raw ? parseRecord(raw) : null
+    const record = raw ? parseStoredSession(raw) : null
     if (!record || hasExpired(record, this.clock.now())) {
       return { next: null, result: { ok: false, error: expiredError() } }
     }
@@ -330,7 +321,7 @@ class SessionStore implements ConciergeV2SessionStore {
   }
 
   private deleteOwned(raw: string | null, reference: ConciergeV2SessionReference, actor: ConciergeV2ActorBinding, capabilityHash: string): { next: string | null; result: ConciergeV2SessionDeleteResult } {
-    const record = raw ? parseRecord(raw) : null
+    const record = raw ? parseStoredSession(raw) : null
     if (!record || hasExpired(record, this.clock.now())) {
       return { next: null, result: { ok: false, error: expiredError() } }
     }

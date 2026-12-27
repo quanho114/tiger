@@ -2,6 +2,7 @@ import type pg from 'pg'
 import { ConciergeV2SessionRecordSchema, type ConciergeV2SessionReference } from '../contracts/concierge-v2.ts'
 import { sha256, timingSafeEqualString } from '../crypto.ts'
 import { ConciergeRuntimeError } from './runtime.ts'
+import { parseStoredSession } from './stored-session.ts'
 
 function opaque(prefix: string): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -16,8 +17,7 @@ export async function prepareGuestClaim(pool: pg.Pool, reference: ConciergeV2Ses
     await client.query('SELECT ticket_hash FROM public.concierge_v2_claim_tickets WHERE session_id = $1 FOR UPDATE', [reference.session_id])
     const row = await client.query<{ record: string }>(
       'SELECT record FROM public.concierge_v2_sessions WHERE session_id = $1 FOR UPDATE', [reference.session_id])
-    const parsed = ConciergeV2SessionRecordSchema.safeParse(row.rows[0] && JSON.parse(row.rows[0].record))
-    const record = parsed.success ? parsed.data : null
+    const record = row.rows[0] ? parseStoredSession(row.rows[0].record) : null
     const now = Date.now()
     if (!record || record.actor.authenticated_user_id || Date.parse(record.idle_expires_at) <= now ||
         Date.parse(record.absolute_expires_at) <= now || !timingSafeEqualString(record.capability_hash, sha256(reference.session_capability))) {
@@ -50,8 +50,7 @@ export async function claimGuestSession(pool: pg.Pool, ticket: string, userId: s
     }
     const selected = await client.query<{ record: string }>(
       'SELECT record FROM public.concierge_v2_sessions WHERE session_id = $1 FOR UPDATE', [claim.session_id])
-    const parsed = ConciergeV2SessionRecordSchema.safeParse(selected.rows[0] && JSON.parse(selected.rows[0].record))
-    const record = parsed.success ? parsed.data : null
+    const record = selected.rows[0] ? parseStoredSession(selected.rows[0].record) : null
     const now = Date.now()
     if (!record || record.actor.authenticated_user_id || Date.parse(record.idle_expires_at) <= now ||
         Date.parse(record.absolute_expires_at) <= now) {
@@ -66,7 +65,7 @@ export async function claimGuestSession(pool: pg.Pool, ticket: string, userId: s
     await client.query('COMMIT')
     return { session: { session_id: record.session_id, session_capability: capability,
       state_version: next.state_version, idle_expires_at: next.idle_expires_at, absolute_expires_at: next.absolute_expires_at },
-      transcript: next.transcript, draft: next.draft }
+      transcript: next.transcript }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     throw error

@@ -24,7 +24,7 @@ capabilities stay in tab memory; never log them or store them in browser storage
 `text_delta` contains append-only text with consecutive indices and a stable
 message ID. Cards have consecutive indices. `complete` is the full canonical
 completion; the parser requires all previews to agree with it. Only completion
-may update session state, draft, or apply a cart handoff. An incomplete stream
+may update session state. An incomplete stream
 never grants permission to use a proposal.
 
 Legacy `status/text/complete/error` transport remains supported. On the updated
@@ -54,7 +54,7 @@ reset, before a different state-changing operation.
 
 Stop aborts reception and propagates cancellation to provider fetches. The
 runtime checks cancellation before entering CAS. Cancellation during/after CAS
-cannot undo a committed draft or handoff; the UI attempts read-only recovery and
+cannot undo a committed turn; the UI attempts read-only recovery and
 shows the confirmed result or an explicit unknown state. Never describe a stopped
 connection as a refunded payment or rolled-back order. Existing checkout remains
 manual. PostgreSQL work is cooperatively fenced before commit, not forcibly

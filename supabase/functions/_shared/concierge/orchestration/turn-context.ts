@@ -50,7 +50,7 @@ export interface TurnScope {
   budget: TurnBudget
   helpers: TurnHelpers
   toolEvents: ToolEvent[]
-  /** Loaded by main-context for food/faq/account/draft routes; null otherwise. */
+  /** Loaded by main-context for food/faq/account routes; null otherwise. */
   knowledge: KnowledgeSnapshot | null
   catalog: MenuItemCatalogExtended[]
   /** Set by reservation-handler before gateway executes availability. */

@@ -1,4 +1,4 @@
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 
 // The model writes conversational prose; authoritative values stay in server-built cards.
 export function safeConciergeReply(raw: string, evidence = ''): string | null {

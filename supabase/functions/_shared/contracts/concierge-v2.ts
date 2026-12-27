@@ -12,15 +12,11 @@ const IsoTimestampSchema = z.string().datetime({ offset: true });
 const PositiveIntegerSchema = z.number().int().positive();
 const NonNegativeIntegerSchema = z.number().int().nonnegative();
 const CapabilitySchema = z.string().regex(/^csc_[A-Za-z0-9_-]{24,256}$/);
-const HandoffIdSchema = z.string().regex(/^handoff_[A-Za-z0-9_-]{16,256}$/);
 
 export const ConciergeV2PhaseSchema = z.enum([
   'DISCOVERY',
   'PREFERENCE_COLLECTION',
   'RECOMMENDATION',
-  'BUILDING_DRAFT',
-  'REVIEWING',
-  'HANDOFF_TO_CART',
 ]);
 export type ConciergeV2Phase = z.infer<typeof ConciergeV2PhaseSchema>;
 
@@ -33,11 +29,6 @@ export const ConciergeV2ErrorCodeSchema = z.enum([
   'STATE_CONFLICT',
   'IDEMPOTENCY_MISMATCH',
   'DEPENDENCY_UNAVAILABLE',
-  'AMBIGUOUS_ACCEPTANCE',
-  'ALLERGY_UNVERIFIED',
-  'PRICE_CHANGED',
-  'ITEM_UNAVAILABLE',
-  'INVALID_HANDOFF',
   'INTERNAL_SAFE_FAILURE',
   'TURN_CANCELLED',
 ]);
@@ -89,72 +80,6 @@ export const ConciergeV2ActorBindingSchema = z
   .strict();
 export type ConciergeV2ActorBinding = z.infer<typeof ConciergeV2ActorBindingSchema>;
 
-const ConciergeV2DraftItemSchema = z
-  .object({
-    line_id: UuidSchema,
-    menu_item_id: UuidSchema,
-    quantity: z.number().int().min(1).max(99),
-    note: z.string().trim().max(250),
-    unit_price_vnd: NonNegativeIntegerSchema,
-  })
-  .strict();
-export type ConciergeV2DraftItem = z.infer<typeof ConciergeV2DraftItemSchema>;
-
-const ConciergeV2BlockedDraftItemSchema = z
-  .object({
-    line_id: UuidSchema,
-    menu_item_id: UuidSchema,
-    reason: z.enum(['ALLERGY_UNVERIFIED', 'PRICE_CHANGED', 'ITEM_UNAVAILABLE']),
-    current_unit_price_vnd: NonNegativeIntegerSchema.optional(),
-    message: z.string().trim().min(1).max(500),
-  })
-  .strict();
-export type ConciergeV2BlockedDraftItem = z.infer<typeof ConciergeV2BlockedDraftItemSchema>;
-
-export const ConciergeV2DraftSchema = z
-  .object({
-    draft_id: UuidSchema,
-    version: PositiveIntegerSchema,
-    review_state: z.enum(['building', 'ready_for_review', 'exported']),
-    items: z.array(ConciergeV2DraftItemSchema).max(30),
-    blocked_items: z.array(ConciergeV2BlockedDraftItemSchema).max(30),
-    subtotal_vnd: NonNegativeIntegerSchema,
-    exported_version: PositiveIntegerSchema.nullable(),
-  })
-  .strict();
-export type ConciergeV2Draft = z.infer<typeof ConciergeV2DraftSchema>;
-
-export const ConciergeV2DraftOperationSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('add_item'),
-      pending_suggestion_id: UuidSchema,
-      menu_item_id: UuidSchema,
-      quantity: z.number().int().min(1).max(99),
-      note: z.string().trim().max(250).default(''),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('remove_item'),
-      line_id: UuidSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('set_quantity'),
-      line_id: UuidSchema,
-      quantity: z.number().int().min(1).max(99),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('start_new_set'),
-    })
-    .strict(),
-]);
-export type ConciergeV2DraftOperation = z.infer<typeof ConciergeV2DraftOperationSchema>;
-
 export const ConciergeV2ClarificationSchema = z
   .object({
     reason: z.enum(['AMBIGUOUS_ACCEPTANCE', 'UNKNOWN_ITEM', 'UNKNOWN_QUANTITY']),
@@ -180,17 +105,10 @@ export const ConciergeV2TurnRequestSchema = z
     expected_state_version: PositiveIntegerSchema.optional(),
     page_context: ConciergeV2PageContextSchema.optional(),
     message: z.string().trim().min(1).max(2000).optional(),
-    draft_operation: ConciergeV2DraftOperationSchema.optional(),
     action: z.discriminatedUnion('type', [
       z.object({ type: z.literal('open_conversation') }).strict(),
       z.object({ type: z.literal('reset_conversation') }).strict(),
       z.object({ type: z.literal('refresh_session') }).strict(),
-      z.object({ type: z.literal('review_draft') }).strict(),
-      z.object({ type: z.literal('accept_meal_plan'), plan_id: UuidSchema,
-        suggestion_ids: z.array(UuidSchema).min(1).max(30) }).strict(),
-      z.object({ type: z.literal('accept_prices'), draft_version: PositiveIntegerSchema }).strict(),
-      z.object({ type: z.literal('handoff_draft'), draft_id: UuidSchema, draft_version: PositiveIntegerSchema,
-        order_mode: z.enum(['dine_in', 'delivery']) }).strict(),
       z.object({ type: z.literal('answer_clarification'), choice_field: z.enum(['guests', 'appetite']),
         choice_value: z.string().min(1).max(10),
       }).strict(),
@@ -213,42 +131,17 @@ export const ConciergeV2TurnRequestSchema = z
       : ['light', 'normal', 'heavy'].includes(value.action.choice_value))) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid clarification' });
     }
-    if ([value.message, value.draft_operation, value.action].filter(Boolean).length !== 1) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'message hoặc draft_operation là bắt buộc' });
+    if ([value.message, value.action].filter(Boolean).length !== 1) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'message hoặc action là bắt buộc' });
     }
     if (value.session && !value.expected_state_version) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: 'expected_state_version là bắt buộc cho phiên hiện có' });
     }
-    if (value.action && ((value.action.type !== 'open_conversation' && !value.session) || value.message || value.draft_operation)) {
+    if (value.action && ((value.action.type !== 'open_conversation' && !value.session) || value.message)) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: 'Hành động cần phiên hiện có và không kèm tin nhắn.' });
     }
   });
 export type ConciergeV2TurnRequest = z.infer<typeof ConciergeV2TurnRequestSchema>;
-
-const ConciergeV2HandoffLineSchema = z
-  .object({
-    menu_item_id: UuidSchema,
-    name: z.string().trim().min(1).max(200),
-    quantity: z.number().int().min(1).max(99),
-    note: z.string().trim().max(250),
-    price_vnd: NonNegativeIntegerSchema,
-    availability: z.literal('available'),
-    price_status: z.literal('current'),
-    allergy_status: z.enum(['verified_safe', 'not_requested']),
-  })
-  .strict();
-
-export const ConciergeV2HandoffResultSchema = z
-  .object({
-    handoff_id: HandoffIdSchema,
-    draft_id: UuidSchema,
-    draft_version: PositiveIntegerSchema,
-    expires_at: IsoTimestampSchema,
-    replay: z.boolean(),
-    lines: z.array(ConciergeV2HandoffLineSchema).max(30),
-  })
-  .strict();
-export type ConciergeV2HandoffResult = z.infer<typeof ConciergeV2HandoffResultSchema>;
 
 export const ConciergeV2CardSchema = z.lazy(() => z.discriminatedUnion('type', [
   z.object({ type: z.literal('menu_item_detail'), show_price: z.boolean().optional(), item: ConciergeV2MenuCandidateSchema,
@@ -289,8 +182,6 @@ export const ConciergeV2CompletionPayloadSchema = z
     cards: z.array(ConciergeV2CardSchema).max(12),
     suggested_actions: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
     warnings: z.array(z.string().trim().max(500)).max(12),
-    draft: ConciergeV2DraftSchema.optional(),
-    handoff: ConciergeV2HandoffResultSchema.optional(),
     clarification: ConciergeV2ClarificationSchema.optional(),
   })
   .strict();
@@ -353,19 +244,6 @@ export const ConciergeV2ResponseEnvelopeSchema = z.union([
   ConciergeV2CompletionEnvelopeSchema,
   ConciergeV2ErrorEnvelopeSchema,
 ]);
-export type ConciergeV2ResponseEnvelope = z.infer<typeof ConciergeV2ResponseEnvelopeSchema>;
-
-export const ConciergeV2HandoffRequestSchema = z
-  .object({
-    protocol_version: z.literal(CONCIERGE_V2_PROTOCOL_VERSION),
-    request_id: UuidSchema,
-    session: ConciergeV2SessionReferenceSchema,
-    expected_state_version: PositiveIntegerSchema,
-    draft_id: UuidSchema,
-    draft_version: PositiveIntegerSchema,
-  })
-  .strict();
-export type ConciergeV2HandoffRequest = z.infer<typeof ConciergeV2HandoffRequestSchema>;
 
 export const ConciergeV2FoodSafetyStateSchema = z.enum([
   'verified_safe',
@@ -503,8 +381,6 @@ export const ConciergeV2StoredTurnResultSchema = z
     cards: z.array(ConciergeV2CardSchema).max(12),
     suggested_actions: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
     warnings: z.array(z.string().trim().max(500)).max(12),
-    draft: ConciergeV2DraftSchema.optional(),
-    handoff: ConciergeV2HandoffResultSchema.optional(),
     clarification: ConciergeV2ClarificationSchema.optional(),
   })
   .strict();
@@ -523,12 +399,10 @@ export const ConciergeV2SessionMutableStateSchema = z
     transcript: z.array(ConciergeV2SessionMessageSchema).max(60),
     summary: z.string().trim().max(2400),
     constraints: ConciergeV2SessionConstraintsSchema,
-    draft: ConciergeV2DraftSchema.nullable(),
     pending_suggestion_ids: z.array(UuidSchema).max(8),
     pending_items: z.array(z.object({ suggestion_id: UuidSchema, menu_item_id: UuidSchema,
       name: z.string().max(120), quantity: z.number().int().min(1).max(99),
       state_version: PositiveIntegerSchema, plan_id: UuidSchema.optional() }).strict()).max(8).optional(),
-    handoff: ConciergeV2HandoffResultSchema.optional(),
   })
   .strict();
 export type ConciergeV2SessionMutableState = z.infer<typeof ConciergeV2SessionMutableStateSchema>;
@@ -551,9 +425,7 @@ export type ConciergeV2SessionRecord = z.infer<typeof ConciergeV2SessionRecordSc
 export const ConciergeV2ClaimResultSchema = z.object({
   session: ConciergeV2SessionMetadataSchema,
   transcript: z.array(ConciergeV2SessionMessageSchema).max(60),
-  draft: ConciergeV2DraftSchema.nullable(),
 }).strict();
-export type ConciergeV2ClaimResult = z.infer<typeof ConciergeV2ClaimResultSchema>;
 
 export const ConciergeV2SessionCreateInputSchema = z
   .object({

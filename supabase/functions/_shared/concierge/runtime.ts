@@ -39,7 +39,6 @@ export function productionConciergeSessionStore(pool: pg.Pool): ConciergeV2Sessi
 export const emptyConciergeSession = (): ConciergeV2SessionMutableState => ({
   transcript: [],
   summary: '',
-  draft: null,
   pending_suggestion_ids: [],
   constraints: {
     adults: 2,
@@ -121,7 +120,6 @@ async function processTurn(
   const record = loaded.record
   const operationHash = sha256(
     JSON.stringify({
-      draft_operation: request.draft_operation,
       message: request.message,
       action: request.action,
       page_context: request.page_context,
@@ -198,12 +196,12 @@ async function processTurn(
           repository: memoryRepo }).catch(() => {})
       }
       emitConciergeMetric({ outcome: 'completed', reason: 'NONE', latency_ms: Date.now() - started,
-        ...turn.metrics, draft: Boolean(turn.result.draft), handoff: Boolean(turn.result.handoff) })
+        ...turn.metrics })
       return completion(request.request_id, reference, committed.record, committed.result)
     }
     const action = request.action
     const suggested = record.pending_items?.some(item => item.suggestion_id === action.proposal_id && item.state_version === action.proposal_version)
-    if (!suggested) fail('INVALID_HANDOFF', 'Gợi ý đã hết hiệu lực hoặc không thuộc phiên này.')
+    if (!suggested) fail('STATE_CONFLICT', 'Gợi ý đã hết hiệu lực hoặc không thuộc phiên này.')
     feedbackClient = await pool.connect()
     await feedbackClient.query('BEGIN')
     await feedbackClient.query(`INSERT INTO public.concierge_feedback_aggregates (day, rating, count) VALUES (CURRENT_DATE, $1, 1)
@@ -211,7 +209,7 @@ async function processTurn(
     checkCancelled()
     const committed = await store.compareAndSwap({ reference, actor, expected_state_version: record.state_version,
       request_id: request.request_id, operation_hash: operationHash, next: recordMutable(record),
-      result: { response_id: crypto.randomUUID(), phase: 'DISCOVERY', message: 'Cảm ơn bạn đã gửi phản hồi!', cards: [], warnings: [], draft: record.draft ?? undefined } })
+      result: { response_id: crypto.randomUUID(), phase: 'DISCOVERY', message: 'Cảm ơn bạn đã gửi phản hồi!', cards: [], warnings: [] } })
     if (!committed.ok) throw new ConciergeRuntimeError(committed.error)
     didCommit = true
     await feedbackClient.query(committed.replay ? 'ROLLBACK' : 'COMMIT')
@@ -222,16 +220,7 @@ async function processTurn(
     if (!existingReference && !didCommit && !dependencies.signal?.aborted) await store.delete(reference, actor)
     if (!didCommit && dependencies.signal?.aborted) fail('TURN_CANCELLED', 'Đã dừng xử lý. Bạn có thể kiểm tra lại yêu cầu gốc.')
     if (error instanceof ConciergeRuntimeError) throw error
-    if (error instanceof Error && ['STATE_CONFLICT', 'INVALID_HANDOFF', 'PRICE_CHANGED', 'ITEM_UNAVAILABLE', 'ALLERGY_UNVERIFIED', 'AMBIGUOUS_ACCEPTANCE'].includes(error.message)) {
-      fail(error.message as ConciergeV2Error['code'], 'Thao tác chưa thể thực hiện. Hãy kiểm tra lại giỏ nháp và lựa chọn.')
-    }
-    if (error instanceof AppError) {
-      if (error.code === 'PRICE_CHANGED') fail('PRICE_CHANGED', error.message)
-      if (error.code === 'MENU_ITEM_UNAVAILABLE') fail('ITEM_UNAVAILABLE', error.message)
-      if (error.code === 'QUOTE_EXPIRED' || error.code === 'NOT_FOUND')
-        fail('INVALID_HANDOFF', error.message)
-      if (error.code === 'FORBIDDEN') fail('INVALID_HANDOFF', error.message)
-    }
+    if (error instanceof Error && error.message === 'STATE_CONFLICT') fail('STATE_CONFLICT', 'Phiên đang xử lý yêu cầu khác. Vui lòng thử lại.')
     if (error instanceof AppError && error.status === 503) {
       fail('DEPENDENCY_UNAVAILABLE', 'Dịch vụ trợ lý tạm thời không khả dụng.')
     }

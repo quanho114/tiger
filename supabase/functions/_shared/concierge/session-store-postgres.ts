@@ -1,13 +1,12 @@
 import type pg from 'pg'
 import { timingSafeEqualString } from '../crypto.ts'
-import {
-  ConciergeV2SessionRecordSchema,
-  type ConciergeV2ActorBinding,
-  type ConciergeV2SessionDeleteResult,
-  type ConciergeV2SessionMutationInput,
-  type ConciergeV2SessionMutationResult,
-  type ConciergeV2SessionRecord,
-  type ConciergeV2SessionReference,
+import type {
+  ConciergeV2ActorBinding,
+  ConciergeV2SessionDeleteResult,
+  ConciergeV2SessionMutationInput,
+  ConciergeV2SessionMutationResult,
+  ConciergeV2SessionRecord,
+  ConciergeV2SessionReference,
 } from '../contracts/concierge-v2.ts'
 import {
   createConciergeV2ExpiredError,
@@ -18,17 +17,9 @@ import {
   MAX_CONCIERGE_SESSION_BYTES,
   type ConciergeV2AtomicSessionBackend,
 } from './session-store.ts'
+import { parseStoredSession } from './stored-session.ts'
 
 const IDLE_TIMEOUT_MS = 45 * 60 * 1000
-
-function parseRecord(raw: string): ConciergeV2SessionRecord | null {
-  try {
-    const parsed = ConciergeV2SessionRecordSchema.safeParse(JSON.parse(raw))
-    return parsed.success ? parsed.data : null
-  } catch {
-    return null
-  }
-}
 
 function expired(record: ConciergeV2SessionRecord, now: Date): boolean {
   return Date.parse(record.idle_expires_at) <= now.getTime() || Date.parse(record.absolute_expires_at) <= now.getTime()
@@ -76,7 +67,7 @@ export class PostgresConciergeV2SessionBackend implements ConciergeV2AtomicSessi
         'SELECT record FROM public.concierge_v2_sessions WHERE session_id = $1 FOR UPDATE',
         [input.reference.session_id]
       )
-      const record = selected.rows[0] ? parseRecord(selected.rows[0].record) : null
+      const record = selected.rows[0] ? parseStoredSession(selected.rows[0].record) : null
       if (!record) return { ok: false, error: selected.rows[0] ? internalError() : createConciergeV2ExpiredError() }
       if (expired(record, now)) return { ok: false, error: createConciergeV2ExpiredError() }
       if (!owned(record, input.actor, capabilityHash)) return { ok: false, error: createConciergeV2OwnershipError() }
@@ -129,7 +120,7 @@ export class PostgresConciergeV2SessionBackend implements ConciergeV2AtomicSessi
       const selected = await client.query<{ record: string }>(
         'SELECT record FROM public.concierge_v2_sessions WHERE session_id = $1 FOR UPDATE', [reference.session_id]
       )
-      const record = selected.rows[0] ? parseRecord(selected.rows[0].record) : null
+      const record = selected.rows[0] ? parseStoredSession(selected.rows[0].record) : null
       if (!record) return { ok: false, error: selected.rows[0] ? internalError() : createConciergeV2ExpiredError() }
       if (expired(record, now)) return { ok: false, error: createConciergeV2ExpiredError() }
       if (!owned(record, actor, capabilityHash)) return { ok: false, error: createConciergeV2OwnershipError() }

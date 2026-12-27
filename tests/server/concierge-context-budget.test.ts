@@ -4,13 +4,12 @@ import { summarizeSession } from '../../supabase/functions/_shared/concierge/ses
 import { emptyConciergeSession } from '../../supabase/functions/_shared/concierge/runtime.ts'
 import type { ConciergeV2SessionMutableState } from '../../supabase/functions/_shared/contracts/concierge-v2.ts'
 import { V2_READ_TOOLS } from '../../supabase/functions/_shared/concierge/tool-registry.ts'
-import { createInitialDraft } from '../../supabase/functions/_shared/concierge/draft-cart.ts'
 
 describe('bounded context across long sessions', () => {
-  it('retains allergies and canonical draft through 50 turns without duplicating the current instruction', () => {
+  it('retains dislikes and pending suggestions through 50 turns without duplicating the current instruction', () => {
     const itemId = crypto.randomUUID()
-    const draft = { ...createInitialDraft(), items: [{ line_id: crypto.randomUUID(), menu_item_id: itemId, quantity: 2, note: '', unit_price_vnd: 100000 }], subtotal_vnd: 200000 }
-    let state: ConciergeV2SessionMutableState = { ...emptyConciergeSession(), draft, constraints: { ...emptyConciergeSession().constraints, allergies: ['đậu phộng'], budget_vnd: 300000 } }
+    const pending_items = [{ suggestion_id: crypto.randomUUID(), menu_item_id: itemId, name: 'Ếch chiên giòn', quantity: 2, state_version: 2 }]
+    let state: ConciergeV2SessionMutableState = { ...emptyConciergeSession(), pending_items, constraints: { ...emptyConciergeSession().constraints, dislikes: ['đậu phộng'], budget_vnd: 300000 } }
     for (let i = 0; i < 50; i++) {
       const message = `Lượt ${i}: Hãy gợi ý món ăn`
       const context = buildConciergeContext({ state, message, tools: V2_READ_TOOLS })
@@ -18,17 +17,17 @@ describe('bounded context across long sessions', () => {
       expect(context.messages.filter(m => m.content === message)).toHaveLength(1)
       expect(context.system).toContain('đậu phộng')
       expect(context.system).toContain('300000')
-      expect(context.system).toContain(itemId)
-      expect(state.draft).toEqual(draft)
+      expect(context.system).toContain('Ếch chiên giòn')
+      expect(state.pending_items).toEqual(pending_items)
       expect(context.system).not.toContain('csc_')
       state = summarizeSession({ ...state, transcript: [...state.transcript, { role: 'user', content: message }, { role: 'assistant', content: 'Gợi ý từ thực đơn.' }] })
     }
     expect(state.transcript.length).toBeLessThan(20)
     expect(state.summary).not.toContain('Lượt')
   })
-  it('never drops essential safety constraints to fit the cap', () => {
+  it('never drops essential constraints to fit the cap', () => {
     const state = emptyConciergeSession() as ConciergeV2SessionMutableState
-    state.constraints.allergies = Array.from({ length: 12 }, () => 'dị ứng '.repeat(100))
+    state.constraints.dislikes = Array.from({ length: 12 }, () => 'hành tây '.repeat(100))
     expect(() => buildConciergeContext({ state, message: 'món ăn', tools: V2_READ_TOOLS })).toThrow(ContextBudgetError)
   })
   it('limits total model input, calls and tool rounds', () => {

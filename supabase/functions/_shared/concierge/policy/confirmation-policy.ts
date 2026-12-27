@@ -1,14 +1,13 @@
 /**
  * Tiger Agent V2 — Phase 0: Confirmation policy.
  *
- * Low-risk: no confirmation. Draft: the customer's own instruction
- * authorizes the draft mutation. High-risk: explicit confirmation
+ * Low-risk: no confirmation. High-risk: explicit confirmation
  * tied to a short-lived confirmation context.
  */
 
 import type { Capability } from './capabilities.ts'
 
-export type ConfirmationLevel = 'none' | 'implicit-draft' | 'explicit'
+export type ConfirmationLevel = 'none' | 'explicit'
 
 export interface ToolPolicy {
   requiredCapabilities: readonly Capability[]
@@ -46,18 +45,6 @@ export const TOOL_POLICIES: Record<string, ToolPolicy> = {
     requiresConfirmation: false,
     confirmationLevel: 'none',
   },
-  get_draft_cart: {
-    requiredCapabilities: ['cart.read'],
-    riskLevel: 'low',
-    requiresConfirmation: false,
-    confirmationLevel: 'none',
-  },
-  calculate_draft_total: {
-    requiredCapabilities: ['cart.read'],
-    riskLevel: 'low',
-    requiresConfirmation: false,
-    confirmationLevel: 'none',
-  },
   get_recent_orders: {
     requiredCapabilities: ['order.self.read'],
     riskLevel: 'low',
@@ -75,24 +62,6 @@ export const TOOL_POLICIES: Record<string, ToolPolicy> = {
     riskLevel: 'low',
     requiresConfirmation: false,
     confirmationLevel: 'none',
-  },
-  add_draft_item: {
-    requiredCapabilities: ['cart.write'],
-    riskLevel: 'medium',
-    requiresConfirmation: false,
-    confirmationLevel: 'implicit-draft',
-  },
-  remove_draft_item: {
-    requiredCapabilities: ['cart.write'],
-    riskLevel: 'medium',
-    requiresConfirmation: false,
-    confirmationLevel: 'implicit-draft',
-  },
-  update_draft_quantity: {
-    requiredCapabilities: ['cart.write'],
-    riskLevel: 'medium',
-    requiresConfirmation: false,
-    confirmationLevel: 'implicit-draft',
   },
   create_order_quote: {
     requiredCapabilities: ['order.quote'],

@@ -1,5 +1,3 @@
-import { mergeCartHandoff } from './handoff'
-import type { ConciergeV2HandoffResult } from '@contracts/concierge-v2'
 import { useCallback, useEffect, useMemo, useReducer, useState, useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { MenuItem } from '@/features/catalog/legacyMenuItem'
@@ -38,7 +36,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state)
   stateRef.current = state
   const dispatch = useCallback((action: CartAction) => {
-    // Include manual edits queued in the same event before an incoming handoff.
+    // Keep the ref current so edits queued in the same event see each other.
     stateRef.current = cartReducer(stateRef.current, action)
     reactDispatch(action)
   }, [])
@@ -49,15 +47,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setStoredCart(state)
   }, [state])
-
-  const applyHandoff = useCallback((handoff: ConciergeV2HandoffResult) => {
-    const next = mergeCartHandoff(stateRef.current, handoff)
-    if (next === stateRef.current) return
-    // One serialized state contains both lines and opaque deduplication IDs.
-    setStoredCart(next, true)
-    stateRef.current = next
-    dispatch({ type: 'REPLACE_CART', state: next })
-  }, [])
 
   const add = useCallback((dish: MenuItem, note?: string, quantity = 1) => {
     if (dish.pricing_mode === 'range') {
@@ -160,7 +149,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setCartOpen: setIsCartOpen,
       setContext,
       setOrderNote,
-      applyHandoff,
       add,
       updateQty,
       updateItemNote,
@@ -177,7 +165,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       state.orderNote,
       setContext,
       setOrderNote,
-      applyHandoff,
       add,
       updateQty,
       updateItemNote,

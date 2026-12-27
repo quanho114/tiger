@@ -4,11 +4,10 @@ import { ConciergeLlmOrchestrator } from '../../supabase/functions/_shared/conci
 import { buildConciergeContext } from '../../supabase/functions/_shared/concierge/context.ts'
 import { V2_READ_TOOLS, validateV2Tool } from '../../supabase/functions/_shared/concierge/tool-registry.ts'
 import { emptyConciergeSession } from '../../supabase/functions/_shared/concierge/runtime.ts'
-import { catalogResolver, orchestrateGroundedTurn } from '../../supabase/functions/_shared/concierge/orchestrator.ts'
+import { orchestrateGroundedTurn } from '../../supabase/functions/_shared/concierge/orchestrator.ts'
 import type { CustomLlmAdapter } from '../../supabase/functions/_shared/concierge/llm.ts'
 import type { ConciergeV2SessionMutableState, ConciergeV2SessionRecord } from '../../supabase/functions/_shared/contracts/concierge-v2.ts'
-import { createInitialDraft } from '../../supabase/functions/_shared/concierge/draft-cart.ts'
-import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/turn-intent.ts'
+import { classifyConciergeTurn } from '../../supabase/functions/_shared/concierge/understanding/intent-classifier.ts'
 import { suggestConciergeActions } from '../../supabase/functions/_shared/concierge/suggested-actions.ts'
 afterEach(() => vi.unstubAllGlobals())
 const menuPool = (items: object[]) => ({ query: async (sql: string) => ({
@@ -51,7 +50,6 @@ it('answers an exact dish price question from the live catalog even for ranged p
     item: expect.objectContaining({ id: itemId, price_vnd: 280000, price_min: 280000, price_max: 300000, pricing_mode: 'range' }) })])
   expect(adapter).toHaveBeenCalledTimes(2)
   expect((adapter.mock.calls[0][2] as { bounded?: { tools: { name: string }[] } }).bounded?.tools.map(tool => tool.name)).toContain('get_menu_item')
-  expect(turn.next.draft).toBeNull()
 })
 it.each(['openai', 'anthropic', 'gemini'] as const)('%s sends canonical context and actual tool results with matching IDs', async provider => {
   const capture = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '' } }], content: [], candidates: [{ content: { parts: [] } }] })))
@@ -73,12 +71,6 @@ it('strict tool inputs reject mutations, invented keys, unbounded quantities', (
   expect(() => validateV2Tool('submit_order', {})).toThrow()
   expect(() => validateV2Tool('search_menu_items', { query: 'beef', accepted: true })).toThrow()
   expect(() => validateV2Tool('recommend_meal', { adults: 999 })).toThrow()
-})
-it('blocks cart drafts for dishes without a fixed verified price', () => {
-  const id = crypto.randomUUID()
-  const resolve = catalogResolver([{ id, name: 'Hải sản theo ngày', price_vnd: 0,
-    pricing_mode: 'market', is_available: true }], emptyConciergeSession())
-  expect(resolve(id)?.is_available).toBe(false)
 })
 it.each(['chào bạn', 'Xin chào!', 'hello'])('lets the model answer %s without menu lookup', async message => {
   const query = vi.fn()
@@ -397,7 +389,6 @@ it('falls back to canonical budget planning when a model proposes unsupported re
     message: '4 người 800k' }, record, pool, llm)
   expect(turn.next.constraints).toMatchObject({ adults: 4, budget_vnd: 800000 })
   expect(turn.result.cards.length).toBeGreaterThan(0)
-  expect(turn.next.draft).toBeNull()
 })
 
 it('keeps a budget revision when the model echoes an unsupported price in a constraint reply', async () => {
@@ -413,20 +404,6 @@ it('keeps a budget revision when the model echoes an unsupported price in a cons
   expect(turn.result.message).toContain('ghi nhận')
   expect(turn.result.message).not.toContain('700k')
   expect(pool.query).not.toHaveBeenCalled()
-})
-
-it('requires a new explicit acceptance when the displayed changed price changes again', async () => {
-  const id = crypto.randomUUID()
-  const line = crypto.randomUUID()
-  const pool = menuPool([{ id, name: 'Bò nướng', price_vnd: 150000, is_available: true }])
-  const record = { ...emptyConciergeSession(), session_id: crypto.randomUUID(), actor: { authenticated_user_id: null }, capability_hash: 'a'.repeat(64), state_version: 1,
-    created_at: new Date().toISOString(), idle_expires_at: new Date().toISOString(), absolute_expires_at: new Date().toISOString(), idempotency: [],
-    draft: { ...createInitialDraft(), subtotal_vnd: 100000, items: [{ line_id: line, menu_item_id: id, quantity: 1, note: '', unit_price_vnd: 100000 }],
-      blocked_items: [{ line_id: line, menu_item_id: id, reason: 'PRICE_CHANGED', message: 'Giá đã thay đổi.', current_unit_price_vnd: 125000 }] } } as ConciergeV2SessionRecord
-  const turn = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), action: { type: 'accept_prices', draft_version: record.draft!.version } }, record, pool)
-  expect(turn.next.draft?.items[0].unit_price_vnd).toBe(100000)
-  expect(turn.next.draft?.blocked_items[0].current_unit_price_vnd).toBe(150000)
-  expect(turn.result.handoff).toBeUndefined()
 })
 
 it('keeps a no-spice constraint through a later recommendation', async () => {
@@ -453,7 +430,7 @@ it.each([['tư vấn tôi món gà xem', false], ['Gợi ý món gà', false], [
   expect(result.cards).toMatchObject([{ type: 'draft_suggestion', show_price: price, item: { name: 'Gà nướng' } }])
 })
 
-it('builds a priced meal plan and applies it only after explicit acceptance', async () => {
+it('builds a priced meal plan and keeps its lines as pending suggestions', async () => {
   const mainId = '10000000-0000-0000-0000-000000000001'
   const sideId = '10000000-0000-0000-0000-000000000002'
   const items = [
@@ -491,17 +468,6 @@ it('builds a priced meal plan and applies it only after explicit acceptance', as
   expect(card?.show_price).toBe(true)
   expect(card?.subtotal_vnd).toBe(360000)
   expect(card?.lines.map(line => line.quantity)).toEqual([2, 1])
-  expect(suggestion.next.draft).toBeNull()
-
-  const current = { ...record, ...suggestion.next, state_version: 2 }
-  const accepted = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
-    action: { type: 'accept_meal_plan', plan_id: card!.plan_id, suggestion_ids: card!.lines.map(line => line.suggestion_id) } }, current, pool)
-  expect(accepted.next.draft?.items.map(item => item.quantity)).toEqual([2, 1])
-  expect(accepted.next.draft?.subtotal_vnd).toBe(360000)
-
-  items[0].price_vnd = 200000
-  const changed = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
-    action: { type: 'accept_meal_plan', plan_id: card!.plan_id, suggestion_ids: card!.lines.map(line => line.suggestion_id) } }, current, pool)
-  expect(changed.result.warnings).toContain('BUDGET_EXCEEDED')
-  expect(changed.next.draft).toBeNull()
+  expect(suggestion.next.pending_items).toMatchObject(card!.lines.map(line => ({ suggestion_id: line.suggestion_id,
+    menu_item_id: line.item.id, quantity: line.quantity, plan_id: card!.plan_id })))
 })

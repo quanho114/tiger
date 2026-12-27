@@ -52,20 +52,18 @@ describe('Phase 4 — capability router', () => {
     expect(resolveRoute({ request: req, record: { actor: { authenticated_user_id: 'user-1' } } as never, understanding: u, message: msg })).toBe('main')
   })
 
-  it('routes food and draft commands to main flow', async () => {
+  it('routes food and named dishes to main flow, bare replies to conversation', async () => {
     const { understandTurn } = await import('../../supabase/functions/_shared/concierge/understanding/engine.ts')
     const rec = { actor: { authenticated_user_id: null } } as never
-    for (const msg of ['gợi ý món cho 4 người', 'thêm 2 trà đào', 'chốt']) {
+    for (const msg of ['gợi ý món cho 4 người', 'thêm 2 trà đào', 'bỏ trà đào']) {
       const u = understandTurn(msg)
       const req = { protocol_version: 'concierge-v2', request_id: '00000000-0000-4000-8000-000000000000', message: msg } as never
       expect(resolveRoute({ request: req, record: rec, understanding: u, message: msg })).toBe('main')
     }
-    // 'xem giỏ' is other → conversation (UI-button action, Phase 3 parity note).
-    const xem = understandTurn('xem giỏ')
-    expect(resolveRoute({
-      request: { protocol_version: 'concierge-v2', request_id: '00000000-0000-4000-8000-000000000000', message: 'xem giỏ' } as never,
-      record: rec, understanding: xem, message: 'xem giỏ',
-    })).toBe('conversation')
+    for (const msg of ['xem giỏ', 'chốt', 'ok', 'lấy món này', 'không', 'để xem']) {
+      const req = { protocol_version: 'concierge-v2', request_id: '00000000-0000-4000-8000-000000000000', message: msg } as never
+      expect(resolveRoute({ request: req, record: rec, understanding: understandTurn(msg, true), message: msg }), msg).toBe('conversation')
+    }
   })
 })
 

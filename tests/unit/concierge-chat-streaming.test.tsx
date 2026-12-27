@@ -7,10 +7,10 @@ const fixture = vi.hoisted(() => ({ session: {} as UseConciergeReturn }))
 vi.mock('@/features/concierge/ConciergeProvider', () => ({ useConciergeSession: () => fixture.session }))
 vi.mock('@/features/cart', () => ({ useCart: () => ({ context: { mode: 'delivery' } }) }))
 beforeEach(() => {
-  fixture.session = { draft: null, retryText: '', messages: [], isLoading: false, activity: null, streamingText: '',
+  fixture.session = { retryText: '', messages: [], isLoading: false, activity: null, streamingText: '',
     error: null, warnings: [], suggestedActions: [], viewedMenuItemId: null, hasPendingAction: false,
     stopResponse: vi.fn(), retryPendingAction: vi.fn(), sendMessage: vi.fn(), sendAction: vi.fn(),
-    resetConversation: vi.fn(), dismissError: vi.fn(), mutateDraft: vi.fn() } as unknown as UseConciergeReturn
+    resetConversation: vi.fn(), dismissError: vi.fn() } as unknown as UseConciergeReturn
 })
 afterEach(() => vi.useRealTimers())
 

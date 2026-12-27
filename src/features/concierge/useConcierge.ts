@@ -1,7 +1,7 @@
-import type { ConciergeV2Activity, ConciergeV2CompletionPayload, ConciergeV2Draft, ConciergeV2DraftOperation, ConciergeV2PageContext } from '@contracts/concierge-v2'
+import type { ConciergeV2Activity, ConciergeV2CompletionPayload, ConciergeV2PageContext } from '@contracts/concierge-v2'
 /**
  * Tiger 345 - Concierge Agent React Hook
- * Manages chat lifecycle, optimistic concurrency, cards, and cart integration.
+ * Manages chat lifecycle, optimistic concurrency, and cards.
  * Based on plans/tiger-345/09-concierge-agent-design.md
  */
 
@@ -20,8 +20,6 @@ import { ApiError } from '@/shared/lib/api/types'
 import { supabase } from '@/shared/lib/supabase'
 
 export interface UseConciergeReturn {
-  draft: ConciergeV2Draft | null
-  mutateDraft: (operation: ConciergeV2DraftOperation) => Promise<boolean>
   retryText: string
   messages: ConciergeChatMessage[]
   conversationId: string | null
@@ -73,7 +71,6 @@ export function useConcierge(): UseConciergeReturn {
   const inFlightRef = useRef<boolean>(false)
   const sessionEpochRef = useRef<number>(0)
 
-  const [draft, setDraft] = useState<ConciergeV2Draft | null>(null)
   const [retryText, setRetryText] = useState('')
   const expiryRef = useRef<number>(Infinity)
   const abortRef = useRef<AbortController | null>(null)
@@ -113,7 +110,6 @@ export function useConcierge(): UseConciergeReturn {
     pendingChatRef.current = null
     expiryRef.current = Infinity
     setRetryText('')
-    setDraft(null)
     stateRef.current = { conversationId: null, sessionToken: null, stateVersion: 1 }
     setMessages([])
     setConversationId(null)
@@ -150,7 +146,6 @@ export function useConcierge(): UseConciergeReturn {
           setConversationId(claimed.session.session_id)
           setSessionToken(claimed.session.session_capability)
           setStateVersion(claimed.session.state_version)
-          setDraft(claimed.draft)
           setMessages(previous => claimed.transcript.map((entry, index) => {
             const sender = entry.role === 'user' ? 'user' : 'concierge'
             const existing = previous[index]
@@ -215,8 +210,6 @@ export function useConcierge(): UseConciergeReturn {
       )
       setRetryText('')
       setStreamingText('')
-      if (completion.handoff) { cart.applyHandoff(completion.handoff); cart.setCartOpen(true) }
-      setDraft(completion.draft ?? null)
       stateRef.current = {
         conversationId: completion.session.session_id,
         sessionToken: completion.session.session_capability,
@@ -243,7 +236,7 @@ export function useConcierge(): UseConciergeReturn {
         : [...prev, assistantMsg])
       pendingAssistantRef.current = null
     },
-    [cart]
+    []
   )
 
   const handleFailure = useCallback(
@@ -259,7 +252,7 @@ export function useConcierge(): UseConciergeReturn {
           pendingChatRef.current = null
           pendingActionRef.current = null
           setHasPendingAction(false)
-          setError('Giỏ nháp đã thay đổi. Hãy kiểm tra trước khi thực hiện lại thao tác.')
+          setError('Cuộc trò chuyện đã thay đổi. Hãy kiểm tra trước khi thực hiện lại thao tác.')
           setRetryText(text)
           return
         } catch { if (epoch !== sessionEpochRef.current) return }
@@ -353,7 +346,7 @@ export function useConcierge(): UseConciergeReturn {
         pendingAssistantRef.current = null
         setStreamingText('')
         if (stoppedRef.current) {
-          setError('Đã dừng nhận phản hồi. Chưa xác nhận được kết quả; thử lại cùng yêu cầu để kiểm tra, không tự thêm món lần hai.')
+          setError('Đã dừng nhận phản hồi. Chưa xác nhận được kết quả; thử lại cùng yêu cầu để kiểm tra, không gửi trùng.')
           setRetryText(cleanText)
         } else await handleFailure(err, cleanText)
       } finally {
@@ -374,10 +367,10 @@ export function useConcierge(): UseConciergeReturn {
 
   // Internal callers may opt into rejection; public actions always resolve a boolean.
   const performAction = useCallback(
-    async (action: ConciergeActionPayload | undefined, propagateError = false, draft_operation?: ConciergeV2DraftOperation) => {
+    async (action: ConciergeActionPayload, propagateError = false) => {
       if (inFlightRef.current) return false
       if (pendingChatRef.current) {
-        setError('Hãy thử lại tin nhắn trước hoặc bắt đầu phiên mới trước khi chỉnh giỏ.')
+        setError('Hãy thử lại tin nhắn trước hoặc bắt đầu phiên mới trước khi thực hiện thao tác khác.')
         return false
       }
 
@@ -395,13 +388,11 @@ export function useConcierge(): UseConciergeReturn {
           session_token: stateRef.current.sessionToken || undefined,
           state_version: stateRef.current.stateVersion,
           action,
-          draft_operation,
           page_context: pageContext(),
         }
         const signature = JSON.stringify(payload)
-        if (pendingActionRef.current && (JSON.stringify(pendingActionRef.current.payload.action) !== JSON.stringify(action) ||
-          JSON.stringify(pendingActionRef.current.payload.draft_operation) !== JSON.stringify(draft_operation))) {
-          setError('Hãy kiểm tra lại thao tác trước trước khi thay đổi giỏ.')
+        if (pendingActionRef.current && JSON.stringify(pendingActionRef.current.payload.action) !== JSON.stringify(action)) {
+          setError('Hãy kiểm tra lại thao tác trước trước khi thực hiện thao tác khác.')
           return false
         }
         if (!pendingActionRef.current) pendingActionRef.current = { signature, requestId: crypto.randomUUID(), payload: structuredClone(payload) }
@@ -433,7 +424,7 @@ export function useConcierge(): UseConciergeReturn {
           return false
         }
         const msg = err instanceof Error ? err.message : 'Không thể thực hiện hành động này'
-        if (action?.type === 'open_conversation') {
+        if (action.type === 'open_conversation') {
           pendingActionRef.current = null
           setHasPendingAction(false)
         }
@@ -444,14 +435,14 @@ export function useConcierge(): UseConciergeReturn {
             applyEnvelope(completion)
             pendingActionRef.current = null
             setHasPendingAction(false)
-            setError('Đã dừng hiển thị. Thao tác đã được xác nhận; hãy kiểm tra giỏ.')
+            setError('Đã dừng hiển thị. Thao tác đã được xác nhận; hãy kiểm tra kết quả bên dưới.')
             return true
           } catch { if (requestEpoch !== sessionEpochRef.current) return false }
           const interruptedId = pendingAssistantRef.current
           setMessages(previous => previous.map(message => message.id === interruptedId
             ? { ...message, delivery: 'interrupted', text: '' } : message))
           pendingAssistantRef.current = null
-          setError('Đã dừng nhận phản hồi. Hãy kiểm tra lại thao tác trước để xác nhận trạng thái giỏ.')
+          setError('Đã dừng nhận phản hồi. Hãy kiểm tra lại thao tác trước để xác nhận kết quả.')
           return false
         }
         const interruptedId = pendingAssistantRef.current
@@ -472,16 +463,14 @@ export function useConcierge(): UseConciergeReturn {
   )
 
   const retryPendingAction = useCallback(() => {
-    const pending = pendingActionRef.current
-    return pending ? performAction(pending.payload.action, false, pending.payload.draft_operation) : Promise.resolve(false)
+    const action = pendingActionRef.current?.payload.action
+    return action ? performAction(action) : Promise.resolve(false)
   }, [performAction])
 
   const openConversation = useCallback(async () => {
     if (stateRef.current.conversationId || inFlightRef.current) return false
     return performAction({ type: 'open_conversation' })
   }, [performAction])
-
-  const mutateDraft = useCallback((operation: ConciergeV2DraftOperation) => performAction(undefined, false, operation), [performAction])
 
   const sendAction = useCallback(
     (action: ConciergeActionPayload) => performAction(action),
@@ -545,8 +534,6 @@ export function useConcierge(): UseConciergeReturn {
   }, [])
 
   return {
-    draft,
-    mutateDraft,
     retryText,
     messages,
     conversationId,

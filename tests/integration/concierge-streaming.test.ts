@@ -102,7 +102,7 @@ it('rejects first-turn replay when page context or operation changes', async () 
   expect(adapter).toHaveBeenCalledOnce()
 })
 
-it('cancels an in-flight model turn without committing transcript or draft', async () => {
+it('cancels an in-flight model turn without committing a transcript', async () => {
   let signal!: AbortSignal
   let finished!: () => void
   const done = new Promise<void>(resolve => { finished = resolve })
@@ -123,30 +123,22 @@ it('cancels an in-flight model turn without committing transcript or draft', asy
   await done
   await vi.waitFor(async () => {
     const record = await store.read(reference, actor)
-    expect(record).toMatchObject({ ok: true, record: { state_version: 1, draft: null, transcript: [], idempotency: [] } })
+    expect(record).toMatchObject({ ok: true, record: { state_version: 1, transcript: [], idempotency: [] } })
   })
 })
 
-it('streams deterministic meal plans and accepts them through the existing guarded draft flow', async () => {
+it('streams deterministic meal plans and replays them without calling the model again', async () => {
   const body = request({ message: '4 người tối đa 800k' })
   const completion = await readConciergeStream(await send(body), vi.fn(), undefined, body.request_id, ready)
-  expect(adapter).toHaveBeenCalledTimes(2)
+  expect(adapter).toHaveBeenCalledTimes(1)
   const plan = completion.cards.find(card => card.type === 'meal_plan')
   expect(plan).toBeDefined()
   if (!plan || plan.type !== 'meal_plan') throw new Error('Expected an authoritative meal plan')
   expect(plan.subtotal_vnd).toBeLessThanOrEqual(800000)
-  const accepted: ConciergeV2TurnRequest = { protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
-    session: { session_id: completion.session.session_id, session_capability: completion.session.session_capability },
-    expected_state_version: completion.session.state_version,
-    action: { type: 'accept_meal_plan', plan_id: plan.plan_id, suggestion_ids: plan.lines.map(line => line.suggestion_id) } }
-  const result = await readConciergeStream(await send(accepted), vi.fn(), undefined, accepted.request_id)
-  expect(result.draft?.items.map(line => ({ id: line.menu_item_id, quantity: line.quantity })))
-    .toEqual(plan.lines.map(line => ({ id: line.item.id, quantity: line.quantity })))
-  expect(result.draft?.subtotal_vnd).toBe(plan.subtotal_vnd)
-  expect(adapter).toHaveBeenCalledTimes(2)
   adapter.mockClear()
-  const replay = await readConciergeStream(await send(accepted), vi.fn(), undefined, accepted.request_id)
-  expect(replay).toEqual(result)
+  const replay = await readConciergeStream(await send({ ...body, resume_session: { session_id: completion.session.session_id,
+    session_capability: completion.session.session_capability } }), vi.fn(), undefined, body.request_id)
+  expect(replay).toEqual(completion)
   expect(adapter).not.toHaveBeenCalled()
 })
 

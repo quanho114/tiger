@@ -35,7 +35,7 @@ export interface ToolDefinition {
   ownershipScope: OwnershipScope
   timeoutMs: number
   budgetCost: number
-  /** False = deterministic server-only (draft/order/submit) — never shown to the model. */
+  /** False = deterministic server-only (order/submit) — never shown to the model. */
   modelVisible: boolean
   project?: (output: unknown) => unknown
   execute: (args: unknown, ctx: ToolExecutionContext) => Promise<unknown>

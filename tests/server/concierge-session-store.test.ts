@@ -38,7 +38,6 @@ function createInput(actorId: string | null = null) {
       dislikes: [],
       allergies: [],
     },
-    draft: null,
     pending_suggestion_ids: [],
   }
 }
@@ -50,7 +49,6 @@ function createMutableState() {
     transcript: input.transcript,
     summary: input.summary,
     constraints: input.constraints,
-    draft: input.draft,
     pending_suggestion_ids: input.pending_suggestion_ids,
   }
 }

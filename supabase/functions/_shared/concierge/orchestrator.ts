@@ -6,14 +6,13 @@ import { summarizeSession } from './session-summary.ts'
 import { V2_READ_TOOLS, withToolTimeout } from './tool-registry.ts'
 import { createTurnOrchestrator } from './llm-config.ts'
 import type { ConciergeLlmOrchestrator } from './llm.ts'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 import { understandTurn } from './understanding/engine.ts'
 import { mergeConstraintDelta } from './understanding/constraint-extractor.ts'
 import { safeConversationReply, safeGroundedReply } from './response-guard.ts'
 import { suggestConciergeActions } from './suggested-actions.ts'
 import { resolveCapabilityContext } from './capabilities/resolver.ts'
 import { resolveRoute, isAccountRead } from './orchestration/capability-router.ts'
-import { catalogResolver } from './orchestration/catalog-resolver.ts'
 import { loadMainContext } from './orchestration/main-context.ts'
 import { createTurnGateway, selectToolCalls, runModelTools, computeEvidenceStatus } from './orchestration/tool-runner.ts'
 import { handleRefresh, handleConversation } from './orchestration/handlers/conversation-handler.ts'
@@ -21,10 +20,7 @@ import { handleAccountRefusal, applyAccountObservation } from './orchestration/h
 import { handleRestaurantFact, applyLookupObservation } from './orchestration/handlers/restaurant-handler.ts'
 import { handleReservationCheck } from './orchestration/handlers/reservation-handler.ts'
 import { buildFallbackCalls, activeToolsFor, applyMenuItemObservation, applyCandidateObservation } from './orchestration/handlers/food-handler.ts'
-import { handleDraft } from './orchestration/handlers/draft-handler.ts'
 import type { TurnScope } from './orchestration/turn-context.ts'
-
-export { catalogResolver }
 
 function mergeConstraints(previous: string[], values: string[], allergy = false) {
   const combined = [...new Set([...previous, ...values])]
@@ -72,7 +68,6 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     onSafeText?.(reply)
   }
   const finish = () => {
-    if (scope.next.draft) result.draft = scope.next.draft
     result.suggested_actions = suggestConciergeActions(result, scope.next)
     if (request.message) scope.next.transcript.push({ role: 'user', content: request.message })
     if (result.message) scope.next.transcript.push({ role: 'assistant', content: result.message })
@@ -80,13 +75,14 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     next = scope.next
     return { next, result, metrics: { model_calls: budget.calls, input_tokens: budget.inputTokens, tool_count: budget.tools,
       reported_input_tokens: budget.reportedInputTokens, output_tokens: budget.outputTokens, summary_used: Boolean(next.summary), context_trimmed: contextTrimmed,
-      safety_blocks: (next.draft?.blocked_items.filter(item => item.reason === 'ALLERGY_UNVERIFIED').length ?? 0) + (result.warnings.includes('ALLERGY_UNVERIFIED') ? 1 : 0) } }
+      safety_blocks: result.warnings.length } }
   }
 
   const message = request.message ?? ''
   const understanding = message ? understandTurn(message, Boolean(next.pending_items?.length)) : null
-  const text = understanding ? understanding.normalized.searchForm : normalizeIntent(message)
+  const text = understanding ? understanding.searchForm : normalizeIntent(message)
   const turnIntent = understanding?.intent ?? null
+  const dishReply = understanding?.dishReply ?? 'none'
   if (understanding) next.constraints = mergeConstraintDelta(next.constraints, understanding.constraintsDelta)
   const replacement = next.pending_items?.length ? /^(?:doi|thay)\s+mon\s+(.+?)(?:\s+(?:di|nhe|nha))?$/.exec(text) : null
   if (replacement) next.constraints.dislikes = mergeConstraints(next.constraints.dislikes, [replacement[1]])
@@ -97,6 +93,11 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     sessionId: record.session_id,
     userId: record.actor.authenticated_user_id ?? undefined,
   })
+  if (dishReply === 'reject' || dishReply === 'reject_named') {
+    next.pending_items = []
+    next.pending_suggestion_ids = []
+  }
+
   const scope: TurnScope = {
     request, record, pool, capability, understanding, next, result, budget,
     helpers: { askModel, modelConversation, modelGroundedReply, onActivity, onSafeText, signal },
@@ -128,11 +129,14 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
 
   const accountRead = isAccountRead(turnIntent)
   if (!accountRead) onActivity?.(turnIntent === 'faq' ? 'checking_info' : 'checking_menu')
-  const main = await loadMainContext(scope, accountRead, catalogResolver)
+  const main = await loadMainContext(scope, accountRead)
   if (!main) return finish()
 
-  const draftOutcome = await handleDraft(scope, main.resolver)
-  if (draftOutcome === 'done') return finish()
+  if (request.action?.type === 'answer_clarification') {
+    const { choice_field: field, choice_value: value } = request.action
+    if (field === 'guests') { scope.next.constraints.adults = Number(value); scope.next.constraints.party_size_confirmed = true }
+    else scope.next.constraints.appetite = value as 'light' | 'normal' | 'heavy'
+  }
 
   const fallbackCalls = buildFallbackCalls(scope, main.viewedItem, main.namedExactItem, main.faq, accountRead)
   const activeTools = activeToolsFor(scope, main.faq, accountRead, main.factualQuestion)

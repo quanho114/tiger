@@ -22,6 +22,9 @@ aligned with the in-progress V2 session provider and abortable API calls.
 
 ### Concierge action contract
 
+> Historical record. The proposal/draft/handoff flow described here has since been
+> removed; the assistant can no longer add dishes to a cart. See `architecture.md`.
+
 The V2 contract now accepts explicit proposal selection and bounded guest/appetite
 clarification. The frontend validates requests with the same shared schema as the
 HTTP handler and preserves validated cart lines in completion responses.

@@ -35,10 +35,6 @@ export type CartAction =
   | {
       type: 'CLEAR_CART'
     }
-  | {
-      type: 'REPLACE_CART'
-      state: PersistedCartState
-    }
 
 export function cartReducer(state: PersistedCartState, action: CartAction): PersistedCartState {
   const now = Date.now()
@@ -139,10 +135,6 @@ export function cartReducer(state: PersistedCartState, action: CartAction): Pers
         items: [],
         orderNote: undefined,
       }
-    }
-
-    case 'REPLACE_CART': {
-      return action.state
     }
 
     default:

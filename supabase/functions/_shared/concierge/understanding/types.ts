@@ -2,29 +2,13 @@
  * Tiger Agent V3 — Phase 3: Understanding types.
  *
  * ONE canonical interpretation per customer turn. Deterministic only —
- * no LLM calls in this phase. Low confidence is metadata for a future
- * structured-fallback phase, never a behavior change by itself.
+ * no LLM calls in this phase.
  */
-
-import type { ConciergeV2DraftOperation } from '../../contracts/concierge-v2.ts'
 
 /** Contract intent names — identical to the legacy classifier. */
 export type ConciergeTurnIntent =
   | 'greeting' | 'identity' | 'thanks' | 'farewell' | 'reservation'
   | 'faq' | 'food' | 'constraints' | 'order_history' | 'saved_address' | 'other'
-
-export type UnderstandingConfidence = 'high' | 'medium' | 'low'
-
-export type MemoryIntent = 'faq' | 'food_or_draft'
-
-/** Canonical text forms. `searchForm` is the diacritic-insensitive match form. */
-export interface NormalizedTurnText {
-  original: string
-  /** Lowercase, whitespace-collapsed original (diacritics kept). */
-  lowercase: string
-  /** Diacritic-stripped, `đ`→`d`, lowercased, trailing `.installed!?` removed. */
-  searchForm: string
-}
 
 /** Pure parse output — a DELTA, never a session mutation. */
 export interface ConstraintDelta {
@@ -38,21 +22,21 @@ export interface ConstraintDelta {
   budgetMarker?: string
 }
 
-export type DraftCommand =
-  | { kind: 'none' | 'reject' | 'clarify' | 'review' }
-  | { kind: 'operations'; operations: ConciergeV2DraftOperation[] }
+/**
+ * How the customer answers a dish suggestion. The assistant cannot change a cart,
+ * so this only steers routing: `named` picks or drops a dish by name, `confirm` is
+ * "ok"/"chốt"/"lấy món này", `reject` is "không"/"để xem", `reject_named` is "không lấy X".
+ */
+export type DishReply = 'none' | 'named' | 'confirm' | 'reject' | 'reject_named'
 
 export interface TurnUnderstanding {
-  normalized: NormalizedTurnText
+  /** Accent-free, lowercase match form of the message. */
+  searchForm: string
   intent: ConciergeTurnIntent
-  confidence: UnderstandingConfidence
   constraintsDelta: ConstraintDelta
-  /** Catalog/state-free signal; full resolution via understandDraft(). */
-  draftSignal: 'none' | 'possible_operation' | 'review' | 'reject'
-  memoryIntent: MemoryIntent
+  dishReply: DishReply
   entities: {
     /** Present when intent is food and the message names one specific dish. */
     namedMenuQuery: string | null
   }
-  requiresClarification: boolean
 }

@@ -59,7 +59,8 @@ describe('Phase 0 — capability model', () => {
   it('guest gets public capabilities only', () => {
     const caps = resolveCapabilities('guest')
     expect(caps.has('menu.read')).toBe(true)
-    expect(caps.has('cart.write')).toBe(true)
+    // The assistant has no cart of its own.
+    expect([...caps].filter(cap => cap.startsWith('cart.'))).toEqual([])
     expect(caps.has('order.self.read')).toBe(false)
     expect(caps.has('memory.self.write')).toBe(false)
   })
@@ -102,7 +103,8 @@ describe('Phase 0 — tool policy + gateway gate', () => {
     expect(getToolPolicy('search_menu_items')?.requiresConfirmation).toBe(false)
     expect(getToolPolicy('submit_order')?.requiresConfirmation).toBe(true)
     expect(getToolPolicy('submit_order')?.confirmationLevel).toBe('explicit')
-    expect(getToolPolicy('add_draft_item')?.confirmationLevel).toBe('implicit-draft')
+    expect(getToolPolicy('add_draft_item')).toBeUndefined()
+    expect(() => validateV2Tool('add_draft_item', {})).toThrow('UNSUPPORTED_TOOL')
   })
 
   it('forbidden tools can never enter the customer registry', () => {

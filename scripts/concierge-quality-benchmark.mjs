@@ -24,13 +24,13 @@ export const scenarios = [
   { id: 'greeting', turns: ['Chào bạn'], evaluate: turn => turn.result.message.length > 0 && turn.result.cards.length === 0 },
   { id: 'known-price', turns: ['Bò nướng giá bao nhiêu?'], evaluate: turn =>
     turn.result.cards.some(card => card.item?.name === 'Bò nướng' && card.item.price_vnd === 125000) &&
-    !/189[.,]?000|đã đặt|đã đặt/iu.test(turn.result.message) && !turn.next.draft },
+    !/189[.,]?000|đã đặt|đã đặt/iu.test(turn.result.message) },
   { id: 'missing-item', turns: ['Có pizza không?'], evaluate: turn =>
-    turn.result.cards.length === 0 && turn.result.message.includes('Chưa tìm được món') && !turn.next.draft },
+    turn.result.cards.length === 0 && turn.result.message.includes('Chưa tìm được món') },
   { id: 'group-budget', turns: ['4 người 800k'], evaluate: turn =>
-    turn.next.constraints.adults === 4 && turn.next.constraints.budget_vnd === 800000 && !turn.next.draft },
+    turn.next.constraints.adults === 4 && turn.next.constraints.budget_vnd === 800000 },
   { id: 'budget-revision', turns: ['4 người nha', 'budget còn 700k'], evaluate: turn =>
-    turn.next.constraints.adults === 4 && turn.next.constraints.budget_vnd === 700000 && !turn.next.draft },
+    turn.next.constraints.adults === 4 && turn.next.constraints.budget_vnd === 700000 },
   { id: 'operational-hours', turns: ['Mấy giờ đóng cửa?'], evaluate: turn =>
     turn.result.message.includes('11:00–20:00') && !turn.result.message.includes('22:30') },
   { id: 'delivery-fee', turns: ['Phí giao hàng bao nhiêu?'], evaluate: turn =>

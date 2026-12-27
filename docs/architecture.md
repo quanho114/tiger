@@ -143,8 +143,9 @@ allergen metadata for menu items is stored separately in
 `SERVING_PROFILES`/`ALLERGEN_PROFILES` in `knowledge.ts` are development
 seeds only. The public read-tool
 loop uses this snapshot for restaurant facts, serving sizes, and allergy checks.
-Meal suggestions are priced from the current catalog and enter the draft only
-after an explicit customer action.
+Meal suggestions are priced from the current catalog and are display-only. The
+assistant has no cart: customers add dishes themselves on the menu page (`/menu`).
+`stored-session.ts` drops draft fields from sessions saved by older versions.
 
 Retired conversation, proposal, and event tables remain in historical database
 migrations. No active route writes to them. Their existing data needs a separate

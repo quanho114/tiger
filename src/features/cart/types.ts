@@ -17,7 +17,6 @@ export interface CartContextValue {
   setCartOpen: (open: boolean) => void
   setContext: (context: CartOrderContext) => void
   setOrderNote: (note: string) => void
-  applyHandoff: (handoff: import('@contracts/concierge-v2').ConciergeV2HandoffResult) => void
   add: (dish: MenuItem, note?: string, quantity?: number) => void
   updateQty: (dishId: string, delta: number, note?: string) => void
   updateItemNote: (dishId: string, note?: string) => void
@@ -60,7 +59,6 @@ export interface CartDraftItem {
 }
 
 export interface PersistedCartState {
-  appliedHandoffs?: string[]
   version: 1
   updatedAt: number
   context: CartOrderContext

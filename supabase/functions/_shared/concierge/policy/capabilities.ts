@@ -12,8 +12,6 @@ export type Capability =
   | 'menu.read'
   | 'restaurant.public.read'
   | 'recommendation.use'
-  | 'cart.read'
-  | 'cart.write'
   | 'order.quote'
   | 'order.self.read'
   | 'order.submit'
@@ -39,8 +37,6 @@ export const GUEST_CAPABILITIES: ReadonlySet<Capability> = new Set([
   'menu.read',
   'restaurant.public.read',
   'recommendation.use',
-  'cart.read',
-  'cart.write',
   'order.quote',
   'reservation.prepare',
 ])
@@ -54,12 +50,6 @@ const CUSTOMER_EXTRA_CAPABILITIES: readonly Capability[] = [
   'memory.self.read',
   'memory.self.write',
 ]
-
-/** Capabilities that submit real-world effects — always need confirmation. */
-export const HIGH_RISK_CAPABILITIES: ReadonlySet<Capability> = new Set([
-  'order.submit',
-  'reservation.submit',
-])
 
 export function resolveCapabilities(actorType: ActorType): Set<Capability> {
   const caps = new Set<Capability>(GUEST_CAPABILITIES)

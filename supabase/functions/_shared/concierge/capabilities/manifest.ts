@@ -18,7 +18,7 @@ export interface CapabilityManifestEntry {
   ownershipScope: OwnershipScope
   /** Tools this capability unlocks (model-visible subset enforced separately). */
   permittedTools: readonly string[]
-  /** True for state-changing capabilities (draft/order/reservation/memory). */
+  /** True for state-changing capabilities (order/reservation/memory). */
   mutation: boolean
   confirmation: ConfirmationLevel
 }
@@ -47,22 +47,6 @@ export const CAPABILITY_MANIFEST: Record<Capability, CapabilityManifestEntry> = 
     permittedTools: ['recommend_meal'],
     mutation: false,
     confirmation: 'none',
-  },
-  'cart.read': {
-    capability: 'cart.read',
-    requiresAuth: false,
-    ownershipScope: 'session',
-    permittedTools: ['get_draft_cart', 'calculate_draft_total'],
-    mutation: false,
-    confirmation: 'none',
-  },
-  'cart.write': {
-    capability: 'cart.write',
-    requiresAuth: false,
-    ownershipScope: 'session',
-    permittedTools: ['add_draft_item', 'remove_draft_item', 'update_draft_quantity'],
-    mutation: true,
-    confirmation: 'implicit-draft',
   },
   'order.quote': {
     capability: 'order.quote',
@@ -159,7 +143,6 @@ export type AgentIntent =
   | 'food_recommendation'
   | 'menu_search'
   | 'restaurant_info'
-  | 'cart_change'
   | 'order_quote'
   | 'order_status'
   | 'reservation'
@@ -171,8 +154,7 @@ export const INTENT_CAPABILITIES: Record<AgentIntent, readonly Capability[]> = {
   food_recommendation: ['menu.read', 'recommendation.use', 'restaurant.public.read'],
   menu_search: ['menu.read'],
   restaurant_info: ['restaurant.public.read'],
-  cart_change: ['cart.read', 'cart.write', 'menu.read'],
-  order_quote: ['cart.read', 'order.quote'],
+  order_quote: ['order.quote'],
   order_status: ['order.self.read'],
   reservation: ['reservation.prepare', 'restaurant.public.read'],
   reservation_status: ['reservation.self.read'],

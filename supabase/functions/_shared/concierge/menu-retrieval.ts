@@ -17,7 +17,7 @@ import {
 import { ALLERGEN_PROFILES, SERVING_PROFILES } from './knowledge.ts'
 import type { KnowledgeSnapshot } from './knowledge.ts'
 import { evaluateFoodSafety, sanitizeCatalogText } from './food-safety.ts'
-import { normalizeIntent } from './draft-intent.ts'
+import { normalizeIntent } from './understanding/normalizer.ts'
 
 export interface MenuItemCatalogExtended {
   id: string

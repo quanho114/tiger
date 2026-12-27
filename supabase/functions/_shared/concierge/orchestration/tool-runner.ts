@@ -20,7 +20,7 @@ import { getRestaurantInfo, restaurantFactField } from '../restaurant-info.ts'
 import { loadKnowledgeSnapshot } from '../knowledge-repository.ts'
 import { searchRestaurantKnowledge } from '../rag.ts'
 import { checkReservationAvailability } from '../reservation-availability.ts'
-import { normalizeIntent } from '../draft-intent.ts'
+import { normalizeIntent } from '../understanding/normalizer.ts'
 import { namedMenuQuery } from '../understanding/intent-classifier.ts'
 import type { TurnScope } from './turn-context.ts'
 import type { ToolExchange } from '../context.ts'
@@ -126,7 +126,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
   const runCandidateRetrieval = async (args: unknown, isRecommend: boolean) => {
     const knowledge = requireKnowledge(scope)
     const message = scope.request.message ?? ''
-    const text = scope.understanding ? scope.understanding.normalized.searchForm : normalizeIntent(message)
+    const text = scope.understanding ? scope.understanding.searchForm : normalizeIntent(message)
     const search = !isRecommend ? (args as { query?: string; limit?: number; category_id?: string }) : undefined
     const refersToViewedItem = Boolean(scope.request.page_context?.menu_item_id &&
       /\b(?:mon nay|cai nay|mon dang xem)\b/.test(text) &&
@@ -157,7 +157,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
       max_budget_vnd: scope.next.constraints.is_hard_budget ? scope.next.constraints.budget_vnd ?? undefined : undefined,
       max_spice_level: scope.next.constraints.max_spice_level }, knowledge)
     const plans = isRecommend
-      ? buildMealPlans(candidates.candidates, scope.next.constraints, knowledge, scope.next.draft?.subtotal_vnd ?? 0) : []
+      ? buildMealPlans(candidates.candidates, scope.next.constraints, knowledge) : []
     return { candidates, plans, isRecommend }
   }
 

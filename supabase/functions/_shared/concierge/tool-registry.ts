@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ConciergeV2DraftSchema, ConciergeV2DraftOperationSchema, ConciergeV2MenuCandidateSchema, ConciergeV2MenuRetrievalResultSchema } from '../contracts/concierge-v2.ts'
+import { ConciergeV2MenuCandidateSchema, ConciergeV2MenuRetrievalResultSchema } from '../contracts/concierge-v2.ts'
 import type { ModelTool } from './context.ts'
 import { MealPlansSchema } from './meal-planner.ts'
 import { TOOL_POLICIES, isForbiddenCustomerTool } from './policy/confirmation-policy.ts'
@@ -21,8 +21,6 @@ export const V2_TOOL_REGISTRY = {
     source: z.enum(['operational_settings', 'approved_knowledge']).nullable(),
     answer: z.string().max(2000),
   }).strict() },
-  get_draft_cart: { kind: 'read', input: z.object({}).strict(), output: ConciergeV2DraftSchema.nullable() },
-  calculate_draft_total: { kind: 'read', input: z.object({}).strict(), output: z.object({ subtotal_vnd: z.number().int().nonnegative() }).strict() },
   get_recent_orders: { kind: 'read', input: z.object({}).strict(), output: z.object({ orders: z.array(z.object({
     id: z.string().uuid(), code: z.string().max(30), status: z.string().max(30),
     order_type: z.enum(['dine_in', 'delivery', 'takeaway']), created_at: z.string().datetime(),
@@ -38,9 +36,6 @@ export const V2_TOOL_REGISTRY = {
     guest_count: z.number().int().min(1).max(30),
     reason: z.string().max(500),
   }).strict() },
-  add_draft_item: { kind: 'mutation', input: ConciergeV2DraftOperationSchema, output: ConciergeV2DraftSchema },
-  remove_draft_item: { kind: 'mutation', input: ConciergeV2DraftOperationSchema, output: ConciergeV2DraftSchema },
-  update_draft_quantity: { kind: 'mutation', input: ConciergeV2DraftOperationSchema, output: ConciergeV2DraftSchema },
 } as const
 
 export function validateV2Tool(name: string, args: unknown) {
@@ -63,7 +58,7 @@ export function assertToolAllowedForPrincipal(toolName: string, principal: Agent
   }
 }
 
-// Draft commands use deterministic customer intent; routing sees only read tools.
+// The model only ever sees read tools.
 export const V2_READ_TOOLS: ModelTool[] = [
   { name: 'search_menu_items', description: 'Search the current published menu for dishes matching the customer request. Use this before recommending dishes or answering menu availability questions. Do not invent menu names, prices, ingredients, or availability.', parameters: { type: 'object', additionalProperties: false, properties: {
     query: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 8 }, category_id: { type: 'string', format: 'uuid' },

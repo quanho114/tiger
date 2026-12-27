@@ -1,7 +1,7 @@
 /**
  * Tiger Agent V3 — Phase 4: Main-context preparation.
  *
- * Loads the bounded context for food/faq/account/draft routes:
+ * Loads the bounded context for food/faq/account routes:
  * knowledge snapshot → memory extract/merge → selective memory →
  * authoritative catalog → viewed-item resolution. Each load preserves
  * legacy scoping (account reads skip knowledge/memory/catalog) and
@@ -17,10 +17,9 @@ import { fetchAuthoritativeCatalog, type MenuItemCatalogExtended } from '../menu
 import { extractExplicitFacts } from '../memory-extractor.ts'
 import { createConciergeV2MemoryRepository } from '../memory-repository.ts'
 import { retrieveSelectiveMemory } from '../memory-retrieval.ts'
-import { normalizeIntent } from '../draft-intent.ts'
+import { normalizeIntent } from '../understanding/normalizer.ts'
 import { isRestaurantFactQuestion } from '../restaurant-info.ts'
 import type { TurnScope } from './turn-context.ts'
-import type { catalogResolver } from './catalog-resolver.ts'
 
 function mergeConstraints(previous: string[], values: string[], allergy = false) {
   const combined = [...new Set([...previous, ...values])]
@@ -30,19 +29,27 @@ function mergeConstraints(previous: string[], values: string[], allergy = false)
 export interface MainContext {
   faq: boolean
   factualQuestion: boolean
-  resolver: ReturnType<typeof catalogResolver>
   viewedItem: MenuItemCatalogExtended | undefined
   namedExactItem: MenuItemCatalogExtended | undefined
+}
+
+/** The one dish named inside a request such as "lấy 2 ếch chiên giòn"; null when none or several match. */
+function dishNamedIn(text: string, catalog: MenuItemCatalogExtended[]): MenuItemCatalogExtended | undefined {
+  const words = ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `
+  const found = catalog.map((item) => ({ item, name: ` ${normalizeIntent(item.name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} ` }))
+    .filter(({ name }) => name.trim() && words.includes(name))
+  // "Lẩu ếch măng cay" also contains "Lẩu ếch"; keep the most specific name.
+  const specific = found.filter(({ name }) => !found.some((other) => other.name !== name && other.name.includes(name)))
+  return specific.length === 1 ? specific[0].item : undefined
 }
 
 export async function loadMainContext(
   scope: TurnScope,
   accountRead: boolean,
-  resolveCatalog: typeof catalogResolver,
 ): Promise<MainContext | null> {
   const { request, record, pool, next, result, understanding } = scope
   const message = request.message ?? ''
-  const text = understanding ? understanding.normalized.searchForm : normalizeIntent(message)
+  const text = understanding ? understanding.searchForm : normalizeIntent(message)
   if (!accountRead) {
     try {
       scope.knowledge = await withToolTimeout(loadKnowledgeSnapshot(pool))
@@ -103,11 +110,11 @@ export async function loadMainContext(
     /\b(?:gom|nguyen lieu|thanh phan|cay|gia|bao nhieu|giao duoc|co gi|lam tu|mo ta)\b/.test(text))
   const viewedItem = refersToViewedItem ? scope.catalog.find((item) => item.id === request.page_context?.menu_item_id) : undefined
   const exactName = turnIntent === 'food' && !refersToViewedItem ? understanding?.entities.namedMenuQuery ?? null : null
-  const namedExactItem = exactName ? scope.catalog.find((item) => normalizeIntent(item.name) === exactName) : undefined
+  const namedExactItem = exactName ? scope.catalog.find((item) => normalizeIntent(item.name) === exactName)
+    : understanding?.dishReply === 'named' && !refersToViewedItem ? dishNamedIn(text, scope.catalog) : undefined
   if (refersToViewedItem && !viewedItem) {
     result.message = 'Mình chưa kiểm tra được món bạn đang xem. Bạn thử mở lại thực đơn nhé.'
     return null
   }
-  const resolver = resolveCatalog(scope.catalog, next, request.action?.type === 'handoff_draft' ? request.action.order_mode : undefined, scope.knowledge ?? undefined)
-  return { faq, factualQuestion, resolver, viewedItem, namedExactItem }
+  return { faq, factualQuestion, viewedItem, namedExactItem }
 }

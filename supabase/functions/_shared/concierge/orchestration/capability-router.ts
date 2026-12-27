@@ -39,7 +39,7 @@ export function resolveRoute(input: RouteInput): CapabilityRoute {
   if (request.action?.type === 'refresh_session') return 'refresh'
 
   const turnIntent = understanding?.intent ?? null
-  const searchForm = understanding?.normalized.searchForm ?? message
+  const searchForm = understanding?.searchForm ?? message
   if (isAccountRead(turnIntent) && !record.actor.authenticated_user_id) return 'account_refusal'
 
   const factField = restaurantFactField(message)
@@ -50,6 +50,8 @@ export function resolveRoute(input: RouteInput): CapabilityRoute {
     return 'restaurant_fact'
   }
   if (turnIntent === 'reservation') return 'reservation'
+  // "ok", "chốt", "không": nothing to look up, so the model just answers.
+  if (understanding?.dishReply === 'confirm' || understanding?.dishReply === 'reject') return 'conversation'
 
   const factualQuestion = isRestaurantFactQuestion(message)
   if (request.action?.type === 'open_conversation' ||
