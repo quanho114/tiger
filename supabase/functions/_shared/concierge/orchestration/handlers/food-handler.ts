@@ -84,7 +84,5 @@ export function applyCandidateObservation(scope: TurnScope, exchange: ToolExchan
   }))) : displayedCandidates.map((c) => ({ suggestion_id: crypto.randomUUID(), menu_item_id: c.id, name: c.name, quantity: 1, state_version: committedStateVersion + 1 }))
   scope.next.pending_suggestion_ids = scope.next.pending_items.map((p) => p.suggestion_id)
   scope.result.cards.push(...(plans.length ? planCards : displayedCandidates.map((item, index) => ({ type: 'draft_suggestion' as const, show_price: showPrice(scope), item, suggestion_id: scope.next.pending_items![index].suggestion_id }))))
-  const allergyWarning = (exchange.result as { allergy_warning?: string }).allergy_warning
-  if (allergyWarning) scope.result.warnings.push(allergyWarning)
   scope.result.phase = 'RECOMMENDATION'
 }

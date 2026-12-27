@@ -37,7 +37,7 @@ export function MemoryControls() {
   const button = 'rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-blue-900 disabled:opacity-50'
   return <section aria-labelledby="memory-title" className="my-6 rounded-2xl border border-stone-200 bg-white p-5">
     <h2 id="memory-title" className="font-semibold text-lg text-[#173866]">Ký ức ẩm thực</h2>
-    <p className="my-2 text-sm text-slate-700">Mỗi lần tải trang là một cuộc trò chuyện mới. Nếu bạn đồng ý, trợ lý chỉ nhớ sở thích, món không thích và nguyên liệu gây dị ứng; không lưu lịch sử chat. Dị ứng vẫn được dùng trong phiên khi tắt ký ức.</p>
+    <p className="my-2 text-sm text-slate-700">Mỗi lần tải trang là một cuộc trò chuyện mới. Nếu bạn đồng ý, trợ lý chỉ nhớ sở thích và món không thích; không lưu lịch sử chat. Trợ lý không kiểm tra dị ứng, hãy báo trực tiếp nhân viên khi gọi món.</p>
     {error && <p role="alert" className="text-red-800">{error}</p>}
     {!data && !error && <p role="status">Đang tải cài đặt...</p>}
     {data && <>
@@ -45,7 +45,7 @@ export function MemoryControls() {
         onChange={e => change('settings', { enabled: e.target.checked, consent_version: 1 }, 'put')} />Cho phép nhớ sở thích ẩm thực</label>
       <p className="text-xs text-slate-600">Tắt hoặc “Quên tất cả” sẽ xóa ký ức và dừng học cho đến khi bạn bật lại.</p>
       <ul className="my-3 space-y-3">{data.facts.map(fact => <li key={fact.id} className="border-b pb-3">
-        <p>{fact.memory_type === 'allergy' ? 'Dị ứng' : fact.memory_type === 'dislike' ? 'Không thích' : 'Yêu thích'}: <strong>{fact.value.food}</strong></p>
+        <p>{fact.memory_type === 'allergy' ? 'Dị ứng (trợ lý không còn sử dụng)' : fact.memory_type === 'dislike' ? 'Không thích' : 'Yêu thích'}: <strong>{fact.value.food}</strong></p>
         <p className="text-xs text-slate-600">{fact.source === 'explicit' ? 'Bạn chủ động cung cấp' : 'Từ đơn hàng đã hoàn tất'}</p>
         {editing === fact.id ? <form className="flex flex-wrap gap-2 mt-2" onSubmit={event => { event.preventDefault(); void change('edit', { selector: selector(fact), food }, 'put') }}>
           <label>Tên món hoặc nguyên liệu<input autoFocus required maxLength={120} value={food} onChange={event => setFood(event.target.value)} className="block border rounded p-2" /></label>

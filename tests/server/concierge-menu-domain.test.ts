@@ -9,7 +9,6 @@ import {
 } from '../../supabase/functions/_shared/concierge/menu/domain.ts'
 import { mapDomainItem } from '../../supabase/functions/_shared/concierge/menu/mapper.ts'
 import type { MenuItemRow, MenuProfileRow } from '../../supabase/functions/_shared/concierge/menu/mapper.ts'
-import { evaluateFoodSafety } from '../../supabase/functions/_shared/concierge/food-safety.ts'
 import { SERVING_PROFILES, ALLERGEN_PROFILES } from '../../supabase/functions/_shared/concierge/knowledge.ts'
 
 const baseItem: MenuItemRow = {
@@ -76,10 +75,6 @@ describe('Phase 5 — legacy profile maps', () => {
     expect(toLegacyServingProfile(profiled)).toMatchObject({ people_min: 2, meal_role: 'main_protein' })
     expect(toLegacyServingProfile(unprofiled)).toBeNull()
     expect(toLegacyAllergenProfile(profiled)).toMatchObject({ verified_by_kitchen: false, source: 'demo_estimate' })
-    // Fail-closed: demo estimates never verify through mapping.
-    const safety = evaluateFoodSafety(
-      { id: profiled.id, name: profiled.name } as never, ['peanuts'], toLegacyAllergenProfile(profiled))
-    expect(safety.safety_state).not.toBe('verified_safe')
   })
 })
 

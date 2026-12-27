@@ -89,7 +89,7 @@ export const CONCIERGE_TOOL_DEFINITIONS: LlmToolDefinition[] = [
   },
   {
     name: 'recommend_meal',
-    description: 'Tạo mâm cơm gợi ý cân đối dinh dưỡng dựa trên số khách, khẩu vị, ngân sách và dị ứng.',
+    description: 'Tạo mâm cơm gợi ý cân đối dinh dưỡng dựa trên số khách, khẩu vị và ngân sách.',
     parameters: {
       type: 'object',
       properties: {
@@ -98,11 +98,6 @@ export const CONCIERGE_TOOL_DEFINITIONS: LlmToolDefinition[] = [
         appetite: { type: 'string', enum: ['light', 'normal', 'heavy'], description: 'Mức độ ăn' },
         budget_vnd: { type: 'number', description: 'Ngân sách tối đa tính bằng VNĐ' },
         is_hard_budget: { type: 'boolean', description: 'Có phải ngân sách cứng không' },
-        allergies: {
-          type: 'array',
-          items: { type: 'string', enum: ['seafood', 'peanuts', 'eggs', 'dairy', 'gluten', 'soy', 'sesame'] },
-          description: 'Danh sách các chất dị ứng của khách',
-        },
         preferences: { type: 'array', items: { type: 'string' }, description: 'Món hoặc hương vị yêu thích' },
         dislikes: { type: 'array', items: { type: 'string' }, description: 'Món hoặc hương vị không thích' },
       },
@@ -384,9 +379,6 @@ export class ConciergeLlmOrchestrator {
         if (typeof parsedArgs.adults !== 'number' || isNaN(parsedArgs.adults) || parsedArgs.adults < 0) {
           parsedArgs.adults = 2
         }
-        if (parsedArgs.allergies && !Array.isArray(parsedArgs.allergies)) {
-          parsedArgs.allergies = []
-        }
       } else if (call.name === 'search_menu_items') {
         if (typeof parsedArgs.query !== 'string') {
           parsedArgs.query = ''
@@ -533,7 +525,7 @@ export class ConciergeLlmOrchestrator {
       {
         role: 'system',
         content:
-          'Bạn là Tiger Concierge - trợ lý ẩm thực thông minh tại nhà hàng Tiger 345 (TT. Vĩnh An, Vĩnh Cửu, Đồng Nai). Hãy dùng các tool được cung cấp để tra cứu thực đơn, gợi ý mâm ăn, kiểm tra dị ứng hoặc chuẩn bị đặt bàn.',
+          'Bạn là Tiger Concierge - trợ lý ẩm thực thông minh tại nhà hàng Tiger 345 (TT. Vĩnh An, Vĩnh Cửu, Đồng Nai). Hãy dùng các tool được cung cấp để tra cứu thực đơn, gợi ý mâm ăn hoặc chuẩn bị đặt bàn.',
       },
       ...history.slice(-6).map((m) => ({
         role: m.sender === 'user' ? 'user' : 'assistant',

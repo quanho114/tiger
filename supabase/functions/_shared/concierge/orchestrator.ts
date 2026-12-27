@@ -15,16 +15,16 @@ import { resolveCapabilityContext } from './capabilities/resolver.ts'
 import { resolveRoute, isAccountRead } from './orchestration/capability-router.ts'
 import { loadMainContext } from './orchestration/main-context.ts'
 import { createTurnGateway, selectToolCalls, runModelTools, computeEvidenceStatus } from './orchestration/tool-runner.ts'
-import { handleRefresh, handleConversation } from './orchestration/handlers/conversation-handler.ts'
+import { mentionsAllergy } from './understanding/food-language.ts'
+import { ALLERGY_NOTICE, handleAllergyNotice, handleRefresh, handleConversation } from './orchestration/handlers/conversation-handler.ts'
 import { handleAccountRefusal, applyAccountObservation } from './orchestration/handlers/account-handler.ts'
 import { handleRestaurantFact, applyLookupObservation } from './orchestration/handlers/restaurant-handler.ts'
 import { handleReservationCheck } from './orchestration/handlers/reservation-handler.ts'
 import { buildFallbackCalls, activeToolsFor, applyMenuItemObservation, applyCandidateObservation } from './orchestration/handlers/food-handler.ts'
 import type { TurnScope } from './orchestration/turn-context.ts'
 
-function mergeConstraints(previous: string[], values: string[], allergy = false) {
-  const combined = [...new Set([...previous, ...values])]
-  return allergy && combined.length > 12 ? [...combined.slice(0, 11), 'unverified-additional-allergens'] : combined.slice(0, 12)
+function mergeConstraints(previous: string[], values: string[]) {
+  return [...new Set([...previous, ...values])].slice(0, 12)
 }
 
 export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, record: ConciergeV2SessionRecord, pool: pg.Pool,
@@ -110,6 +110,12 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     await handleRefresh(scope)
     return finish()
   }
+  if (route === 'allergy_notice') {
+    handleAllergyNotice(scope)
+    return finish()
+  }
+  // A booking or opening-hours question still gets its answer, with the notice alongside.
+  if ((route === 'reservation' || route === 'restaurant_fact') && mentionsAllergy(message)) result.warnings.push(ALLERGY_NOTICE)
   if (route === 'account_refusal') {
     await handleAccountRefusal(scope, turnIntent === 'order_history' ? 'order_history' : 'saved_address')
     return finish()

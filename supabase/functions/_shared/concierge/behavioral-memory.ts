@@ -1,10 +1,4 @@
-/**
- * Fact-Forcing Metadata:
- * - Importers/Callers: memory-retrieval.ts, runtime.ts, tests/server/concierge-memory-retrieval.test.ts, tests/integration/concierge-behavioral-memory.test.ts
- * - Affected API: aggregateBehavioralMemory, computeBehavioralCandidates
- * - Data Schemas: ConciergeV2BehavioralItemCandidateSchema, ConciergeV2BehavioralAggregationResultSchema, ConciergeV2MemoryFactInputSchema
- * - Verbatim Instructions: "Triển khai Concierge V2 cho Tiger 345 theo bộ kế hoạch đã có.", "V07: Behavioral aggregates and selective retrieval", "1. Aggregate eligible completed orders from the last 90 days by item/category; distinguish frequency per order from quantity.", "2. Exclude cancelled and ineligible refunded/test data using V01 rules.", "3. Bound queries and results... use a refresh schedule/invalidations suitable for one restaurant.", "6. Honor consent/epoch/deletion and expiry; allow serving without personalization during repository failures."
- */
+/** Aggregates completed orders from the last 90 days into inferred favourites. */
 
 import {
   ConciergeV2BehavioralAggregationResultSchema,
@@ -186,7 +180,7 @@ export async function aggregateBehavioralMemory(
   let suppressedCount = 0
 
   for (const cand of candidates) {
-    const memoryKey = slugifyFoodKey(cand.item_name, 'preference')
+    const memoryKey = slugifyFoodKey(cand.item_name)
     const lastOrderedMs = Date.parse(cand.last_ordered_at)
     const expiresAt = new Date(lastOrderedMs + NINETY_DAYS_MS).toISOString()
 

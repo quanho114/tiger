@@ -47,7 +47,7 @@ export async function handleMemoryRoute(req: Request, path: string, actor: AuthA
       if (!deletion.ok) throw new AppError('VERSION_CONFLICT', 'Ký ức đã thay đổi.', 409)
       const settings = await tx.getSettings()
       const write = await tx.writeFact({ expected_memory_epoch: settings.memory_epoch,
-        fact: { memory_type: input.selector.memory_type, memory_key: slugifyFoodKey(food, input.selector.memory_type),
+        fact: { memory_type: input.selector.memory_type, memory_key: slugifyFoodKey(food),
           value: { food }, source: 'explicit', confidence: 100, observed_at: new Date().toISOString(), expires_at: null, schema_version: 1 } })
       if (!write.ok) throw new AppError('VERSION_CONFLICT', 'Không thể sửa ký ức.', 409)
       await client.query('COMMIT')

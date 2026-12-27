@@ -12,6 +12,7 @@ import type {
   ConciergeV2TurnRequest,
 } from '../../contracts/concierge-v2.ts'
 import type { TurnUnderstanding } from '../understanding/types.ts'
+import { mentionsAllergy } from '../understanding/food-language.ts'
 import { isRestaurantFactQuestion, restaurantFactField } from '../restaurant-info.ts'
 
 export type CapabilityRoute =
@@ -19,6 +20,7 @@ export type CapabilityRoute =
   | 'account_refusal'
   | 'restaurant_fact'
   | 'reservation'
+  | 'allergy_notice'
   | 'conversation'
   | 'main'
 
@@ -50,6 +52,9 @@ export function resolveRoute(input: RouteInput): CapabilityRoute {
     return 'restaurant_fact'
   }
   if (turnIntent === 'reservation') return 'reservation'
+  // Dishes are not checked for allergens, so never answer with suggestions. The written policy may still be looked up.
+  if (mentionsAllergy(message) && !/\b(?:chinh sach|quy dinh)\b/.test(searchForm)) return 'allergy_notice'
+
   // "ok", "chốt", "không": nothing to look up, so the model just answers.
   if (understanding?.dishReply === 'confirm' || understanding?.dishReply === 'reject') return 'conversation'
 

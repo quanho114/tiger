@@ -14,9 +14,9 @@ import {
   type ConciergeV2MenuRetrievalResult,
   ConciergeV2MenuRetrievalResultSchema,
 } from '../contracts/concierge-v2.ts'
-import { ALLERGEN_PROFILES, SERVING_PROFILES } from './knowledge.ts'
+import { SERVING_PROFILES } from './knowledge.ts'
 import type { KnowledgeSnapshot } from './knowledge.ts'
-import { evaluateFoodSafety, sanitizeCatalogText } from './food-safety.ts'
+import { sanitizeCatalogText } from './catalog-text.ts'
 import { normalizeIntent } from './understanding/normalizer.ts'
 
 export interface MenuItemCatalogExtended {
@@ -98,24 +98,21 @@ export async function fetchAuthoritativeCatalog(pool: pg.Pool): Promise<MenuItem
 
 /**
  * Retrieves 5-8 bounded menu candidates with authoritative pricing,
- * food-safety evaluations, and hard constraint filtering.
+ * and hard constraint filtering.
  */
 export async function retrieveMenuCandidates(
   poolOrCatalog: pg.Pool | MenuItemCatalogExtended[],
   input: z.input<typeof ConciergeV2MenuRetrievalQuerySchema>,
-  knowledge?: Pick<KnowledgeSnapshot, 'allergenProfiles' | 'servingProfiles'>,
+  knowledge?: Pick<KnowledgeSnapshot, 'servingProfiles'>,
 ): Promise<ConciergeV2MenuRetrievalResult> {
   const rawQuery = ConciergeV2MenuRetrievalQuerySchema.parse(input)
   const catalog = Array.isArray(poolOrCatalog) ? poolOrCatalog : await fetchAuthoritativeCatalog(poolOrCatalog)
 
   const limit = Math.max(1, Math.min(rawQuery.limit || 8, 8))
-  const userAllergies = rawQuery.allergies || []
   const userDislikes = (rawQuery.dislikes || []).map(normalizeIntent).filter(Boolean)
   const queryString = (rawQuery.query || '').toLowerCase().trim()
 
   const relaxedFilters: string[] = []
-  let globalStaffConfirmationRequired = false
-  let allergyWarning: string | null = null
 
   // 1. Filter by availability and ordering mode
   let candidates = catalog.filter((item) => {
@@ -157,51 +154,9 @@ export async function retrieveMenuCandidates(
     })
   }
 
-  // 7. Safety Evaluation and Hard Allergy Filtering
-  // NEVER relax allergy safety filters — fail-closed!
-  const evaluatedItems = candidates.map((item) => {
-    const allergenProfile = (knowledge?.allergenProfiles ?? ALLERGEN_PROFILES)[item.id]
-    const servingProfile = (knowledge?.servingProfiles ?? SERVING_PROFILES)[item.id]
-
-    const safety = evaluateFoodSafety(
-      {
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        tags: item.tags,
-      },
-      userAllergies,
-      allergenProfile
-    )
-
-    if (safety.staff_confirmation_required) {
-      globalStaffConfirmationRequired = true
-    }
-
-    return {
-      item,
-      safety,
-      servingProfile,
-    }
-  })
-
-  // Hard filter: strictly remove items with contains_allergen or conflict
-  const safeItems = evaluatedItems.filter(({ safety }) => {
-    return safety.safety_state !== 'contains_allergen' && safety.safety_state !== 'conflict'
-  })
-
-  if (userAllergies.length > 0) {
-    if (safeItems.length === 0 && evaluatedItems.length > 0) {
-      allergyWarning = `Tất cả các món phù hợp với tiêu chí ban đầu đều chứa hoặc có thể chứa dị nguyên: ${userAllergies.join(', ')}.`
-    } else if (globalStaffConfirmationRequired) {
-      allergyWarning = `Một số món cần nhân viên nhà hàng xác nhận lại trực tiếp với bếp trưởng để đảm bảo không có nguy cơ nhiễm chéo.`
-    }
-  }
-
   // 8. Text Match & Scoring
   interface ScoredCandidate {
     item: MenuItemCatalogExtended
-    safety: ReturnType<typeof evaluateFoodSafety>
     servingProfile: (typeof SERVING_PROFILES)[string] | undefined
     score: number
   }
@@ -230,7 +185,8 @@ export async function retrieveMenuCandidates(
         ].includes(w)
     )
 
-  const scored: ScoredCandidate[] = safeItems.map(({ item, safety, servingProfile }) => {
+  const scored: ScoredCandidate[] = candidates.map((item) => {
+    const servingProfile = (knowledge?.servingProfiles ?? SERVING_PROFILES)[item.id]
     let score = 0
     const nameLower = item.name.toLowerCase()
     const descLower = (item.description || '').toLowerCase()
@@ -258,11 +214,9 @@ export async function retrieveMenuCandidates(
     }
 
     if (item.is_signature) score += 20
-    if (safety.safety_state === 'verified_safe') score += 10
 
     return {
       item,
-      safety,
       servingProfile,
       score,
     }
@@ -297,7 +251,7 @@ export async function retrieveMenuCandidates(
   })() : scored.slice(0, limit)
 
   // 10. Map to bounded DTOs conforming to ConciergeV2MenuCandidateSchema
-  const resultCandidates: ConciergeV2MenuCandidate[] = topCandidates.map(({ item, safety, servingProfile }) => ({
+  const resultCandidates: ConciergeV2MenuCandidate[] = topCandidates.map(({ item, servingProfile }) => ({
     id: item.id,
     name: sanitizeCatalogText(item.name),
     price_vnd: Math.round(item.price_vnd),
@@ -310,8 +264,7 @@ export async function retrieveMenuCandidates(
     spice_level: item.spice_level ?? null,
     is_signature: Boolean(item.is_signature),
     is_available: Boolean(item.is_available),
-    safety_state: safety.safety_state,
-    safety_notes: safety.notes,
+    safety_state: 'allergen_unknown',
     provenance: 'catalog:live_menu',
     tags: (item.tags || []).map(sanitizeCatalogText).slice(0, 10),
   }))
@@ -320,8 +273,8 @@ export async function retrieveMenuCandidates(
     candidates: resultCandidates,
     total_matching: totalMatching,
     relaxed_filters: relaxedFilters.slice(0, 5),
-    staff_confirmation_required: globalStaffConfirmationRequired,
-    allergy_warning: allergyWarning,
+    staff_confirmation_required: false,
+    allergy_warning: null,
   }
 
   // Validate with Zod before returning to guarantee contract integrity

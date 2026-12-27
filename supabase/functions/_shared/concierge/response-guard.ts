@@ -1,4 +1,13 @@
 import { normalizeIntent } from './understanding/normalizer.ts'
+import { clausesOf, readable, says, type Clause } from './reply-text.ts'
+
+const NOT = '(?:chưa|không|chẳng|hông|ko)(?: (?:hề|thể|dám|tự|được|có quyền|tiện|có cách nào|có cách|thật sự))*'
+const UNSURE = `${NOT} (?:có (?:đủ |được |sẵn |đầy đủ )?(?:thông tin|dữ liệu|kết quả|căn cứ|chi tiết|câu trả lời)|(?:đủ|rõ) (?:thông tin|dữ liệu)|thông tin|xác nhận|xác minh|xác thực|xác định|kiểm tra|kiểm chứng|chắc|rõ|biết|nắm|tìm thấy|tìm được|tìm ra|thấy|tra cứu|tra được|khẳng định|cam kết|trả lời|đảm bảo|bảo đảm|hứa|cập nhật|nói chắc|nói chính xác|nói trước|báo chính xác|báo giá|cung cấp)`
+
+function claimsAllergySafety(clauses: Clause[]): boolean {
+  return clauses.some(({ text }) => !says(text, UNSURE) &&
+    says(text, 'tuyệt đối an toàn|an toàn[^.!?\\n]{0,40} dị ứng|dị ứng[^.!?\\n]{0,40} (?:an toàn|yên tâm|thoải mái|ăn được)|không gây dị ứng|allergy.safe'))
+}
 
 // The model writes conversational prose; authoritative values stay in server-built cards.
 export function safeConciergeReply(raw: string, evidence = ''): string | null {
@@ -6,7 +15,8 @@ export function safeConciergeReply(raw: string, evidence = ''): string | null {
   if (!reply || reply.length > 700 || /<[^>]+>|https?:\/\//i.test(reply)) return null
   const text = normalizeIntent(reply)
   if (/\b(?:da dat|dat thanh cong|da thanh toan|thanh toan thanh cong|da them vao gio|order confirmed|booking confirmed)\b/.test(text)) return null
-  if (/\b(?:tuyet doi an toan|an toan di ung|khong gay di ung|allergy.safe)\b/.test(text)) return null
+  const clauses = clausesOf(raw.normalize('NFC')).map((clause) => ({ ...clause, text: readable(clause.text) }))
+  if (claimsAllergySafety(clauses)) return null
   // Keep volatile facts in server-built cards. Amounts, opening times, or
   // availability may appear in prose only when the tool result contains them.
   const claimedAmounts = text.match(/\b\d[\d.,]*\s*(?:d|dong|vnd|nghin|trieu|k)\b/gi) ?? []

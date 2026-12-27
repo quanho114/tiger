@@ -98,12 +98,6 @@ describe('Concierge V2 Explicit Memory Extractor (Unit & Contract)', () => {
       expect(slugifyFoodKey('Cá hồi Nauy')).toBe('ca-hoi-nauy')
     })
 
-    it('canonicalizes recognized allergens', () => {
-      expect(slugifyFoodKey('hải sản', 'allergy')).toBe('seafood')
-      expect(slugifyFoodKey('đậu phộng', 'allergy')).toBe('peanuts')
-      expect(slugifyFoodKey('shrimp', 'allergy')).toBe('seafood')
-    })
-
     it('bounds slug segments and length', () => {
       const longInput = Array(25).fill('word').join(' ')
       const slug = slugifyFoodKey(longInput)
@@ -137,12 +131,10 @@ describe('Concierge V2 Explicit Memory Extractor (Unit & Contract)', () => {
       }
     })
 
-    it('preserves separate allergens and does not recreate a corrected allergy', () => {
-      expect(extractExplicitFacts('Tôi dị ứng tôm và đậu phộng').facts.map(f => f.memory_key))
-        .toEqual(['seafood', 'peanuts'])
-      expect(extractExplicitFacts('Tôi hết dị ứng tôm rồi').facts).toMatchObject([
-        { memory_type: 'allergy', memory_key: 'seafood', is_correction: true },
-      ])
+    it('never remembers allergies', () => {
+      for (const message of ['Tôi dị ứng tôm và đậu phộng', 'Em bị dị ứng đậu phộng rất nặng', 'Tôi hết dị ứng tôm rồi', "I'm allergic to peanuts"]) {
+        expect(extractExplicitFacts(message).facts).toEqual([])
+      }
     })
     it('extracts explicit preferences', () => {
       const res = extractExplicitFacts('Mình rất thích sườn nướng mật ong nhé quán')
@@ -159,14 +151,6 @@ describe('Concierge V2 Explicit Memory Extractor (Unit & Contract)', () => {
       expect(res.facts.length).toBe(1)
       expect(res.facts[0].memory_type).toBe('dislike')
       expect(res.facts[0].food).toBe('Đậu bắp')
-    })
-
-    it('extracts explicit allergies', () => {
-      const res = extractExplicitFacts('Em bị dị ứng đậu phộng rất nặng')
-      expect(res.extracted).toBe(true)
-      expect(res.facts.length).toBe(1)
-      expect(res.facts[0].memory_type).toBe('allergy')
-      expect(res.facts[0].memory_key).toBe('peanuts')
     })
 
     it('extracts corrections to clear prior constraints', () => {

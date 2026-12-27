@@ -9,7 +9,7 @@ import type { AgentPrincipal } from './policy/capabilities.ts'
 const query = z.object({ query: z.string().max(200).optional(), limit: z.number().int().min(1).max(8).optional(), category_id: z.string().uuid().optional() }).strict()
 const recommend = z.object({ adults: z.number().int().min(1).max(30).optional(), children: z.number().int().min(0).max(30).optional(),
   appetite: z.enum(['light', 'normal', 'heavy']).optional(), budget_vnd: z.number().int().nonnegative().nullable().optional(),
-  is_hard_budget: z.boolean().optional(), allergies: z.array(z.string().max(120)).max(12).optional(),
+  is_hard_budget: z.boolean().optional(),
   preferences: z.array(z.string().max(120)).max(12).optional(), dislikes: z.array(z.string().max(120)).max(12).optional() }).strict()
 export const V2_TOOL_REGISTRY = {
   search_menu_items: { kind: 'read', input: query, output: ConciergeV2MenuRetrievalResultSchema },
@@ -65,7 +65,7 @@ export const V2_READ_TOOLS: ModelTool[] = [
   } } },
   { name: 'get_menu_item', description: 'Read verified details for a menu item ID from the current page or a search result. Description is menu text, not a complete ingredient or allergy guarantee.',
     parameters: { type: 'object', additionalProperties: false, properties: { item_id: { type: 'string', format: 'uuid' } }, required: ['item_id'] } },
-  { name: 'recommend_meal', description: 'Build a meal recommendation from the current menu using the server-verified party size, budget, appetite, allergies, dislikes, and order mode. Never supply or guess those constraints in tool arguments.', parameters: { type: 'object', additionalProperties: false, properties: {} } },
+  { name: 'recommend_meal', description: 'Build a meal recommendation from the current menu using the server-verified party size, budget, appetite, dislikes, and order mode. Never supply or guess those constraints in tool arguments.', parameters: { type: 'object', additionalProperties: false, properties: {} } },
   { name: 'lookup_restaurant_info', description: 'Look up current restaurant facts or approved policy knowledge relevant to the customer question. Always use this for restaurant-specific facts; do not answer from model knowledge or copy the source passage verbatim.', parameters: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200 } }, required: ['query'] } },
   { name: 'get_recent_orders', description: 'Read up to three recent orders for the authenticated customer only. Use only when they ask about their order history.',
     parameters: { type: 'object', additionalProperties: false, properties: {} } },

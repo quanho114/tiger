@@ -1,16 +1,4 @@
-/**
- * Fact-Forcing Metadata:
- * - Importers/Callers: context.ts, runtime.ts, tests/server/concierge-memory-retrieval.test.ts, tests/integration/concierge-behavioral-memory.test.ts
- * - Affected API: classifyMemoryIntent, retrieveSelectiveMemory, formatMemoryPrompt, estimateTokenCount
- * - Data Schemas: ConciergeV2MemoryRetrievalResultSchema, ConciergeV2RetrievedMemoryFactSchema
- * - Verbatim Instructions:
- *   - "Triển khai Concierge V2 cho Tiger 345 theo bộ kế hoạch đã có."
- *   - "Guest không được lưu transcript, profile hoặc facts vào DB/log lâu dài."
- *   - "V07: Behavioral aggregates and selective retrieval"
- *   - "4. Retrieve facts only for relevant food/draft intents; no personal lookup for parking/hours. Dietary constraints outrank inferred favorites; current explicit constraints outrank defaults."
- *   - "5. Produce source-tagged compact facts within 200-400 tokens and 12 facts. Never include address/phone/order transcript in model memory."
- *   - "6. Honor consent/epoch/deletion and expiry; allow serving without personalization during repository failures."
- */
+/** Selects a small, source-tagged set of remembered facts for food turns. FAQ turns never read personal memory. */
 
 import {
   ConciergeV2MemoryRetrievalResultSchema,
@@ -139,9 +127,7 @@ export function formatMemoryPrompt(facts: ConciergeV2RetrievedMemoryFact[]): str
 
   for (const fact of facts) {
     let tag = ''
-    if (fact.memory_type === 'allergy') {
-      tag = '[Dị ứng (tự khai)]'
-    } else if (fact.memory_type === 'dislike') {
+    if (fact.memory_type === 'dislike') {
       tag = '[Không thích (tự khai)]'
     } else if (fact.source === 'explicit') {
       tag = '[Yêu thích (tự khai)]'
@@ -167,7 +153,7 @@ export function estimateTokenCount(text: string): number {
  * Selectively retrieves and prioritizes memory facts for the current turn.
  * - FAQ queries skip storage lookup completely (A08).
  * - Guest and opted-out users receive zero facts.
- * - Dietary constraints (allergies, dislikes, current turn constraints) strictly defeat matching favorites.
+ * - Dietary constraints (dislikes, current turn constraints) strictly defeat matching favorites.
  * - Facts are capped at 12 items and bounded to under 400 tokens.
  * - Repository failures gracefully degrade to empty facts without failing chat.
  */
@@ -244,8 +230,7 @@ export async function retrieveSelectiveMemory(
     return Date.parse(f.expires_at) > nowMs
   })
 
-  // 1. Collect constraints (Allergies, Dislikes, and Session Constraints)
-  const allergies: ConciergeV2RetrievedMemoryFact[] = []
+  // 1. Collect constraints (Dislikes and Session Constraints)
   const dislikes: ConciergeV2RetrievedMemoryFact[] = []
   const preferences: ConciergeV2RetrievedMemoryFact[] = []
 
@@ -260,6 +245,8 @@ export async function retrieveSelectiveMemory(
   }
 
   for (const fact of unexpiredFacts) {
+    // Facts saved before allergy support was removed stay deletable in the account page but are not used.
+    if (fact.memory_type === 'allergy') continue
     const food = fact.value.food
     const item: ConciergeV2RetrievedMemoryFact = {
       memory_type: fact.memory_type,
@@ -269,10 +256,7 @@ export async function retrieveSelectiveMemory(
       confidence: fact.confidence,
     }
 
-    if (fact.memory_type === 'allergy') {
-      allergies.push(item)
-      conflictTargets.push({ food, key: fact.memory_key })
-    } else if (fact.memory_type === 'dislike') {
+    if (fact.memory_type === 'dislike') {
       dislikes.push(item)
       conflictTargets.push({ food, key: fact.memory_key })
     } else if (fact.memory_type === 'preference') {
@@ -280,7 +264,7 @@ export async function retrieveSelectiveMemory(
     }
   }
 
-  // 2. Filter preferences: Defeat favorites that conflict with allergies, dislikes, or current constraints
+  // 2. Filter preferences: Defeat favorites that conflict with dislikes or current constraints
   const nonConflictedPreferences = preferences.filter(
     (pref) => !isFoodConflicted(pref.food, pref.memory_key, conflictTargets)
   )
@@ -292,10 +276,9 @@ export async function retrieveSelectiveMemory(
     return b.confidence - a.confidence
   })
 
-  // 4. Assemble final prioritized facts: Allergies -> Dislikes -> Preferences
+  // 4. Assemble final prioritized facts: Dislikes -> Preferences
   // Capped at 12 facts maximum
   const assembledFacts: ConciergeV2RetrievedMemoryFact[] = [
-    ...allergies,
     ...dislikes,
     ...nonConflictedPreferences,
   ].slice(0, 12)

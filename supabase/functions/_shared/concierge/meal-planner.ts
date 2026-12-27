@@ -30,8 +30,7 @@ export function buildMealPlans(candidates: ConciergeV2MenuCandidate[], constrain
   const eligible = candidates.filter(item => {
     const serving = servingProfiles[item.id]
     return serving?.confidence === 'restaurant_defined' && serving.people_max > 0 &&
-      !['drink', 'alcohol', 'dessert'].includes(serving.meal_role) &&
-      (!constraints.allergies.length || item.safety_state === 'verified_safe')
+      !['drink', 'alcohol', 'dessert'].includes(serving.meal_role)
   })
   const variants = [eligible, [...eligible].reverse()]
   const plans: MealPlan[] = []
@@ -67,7 +66,6 @@ export function buildMealPlans(candidates: ConciergeV2MenuCandidate[], constrain
   // New menu items may not yet have restaurant-verified serving profiles.
   // Offer a priced set, but never claim that one portion feeds the whole party.
   const unprofiled = candidates.filter(item => (item.pricing_mode ?? 'fixed') === 'fixed' &&
-    (!constraints.allergies.length || item.safety_state === 'verified_safe') &&
     categoryRole(item.category_name))
   const primary = unprofiled.find(item => categoryRole(item.category_name) === 'main_protein' ||
     categoryRole(item.category_name) === 'soup_hotpot')

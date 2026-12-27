@@ -58,22 +58,6 @@ describe('Concierge V2 V08 - Real Database Menu Retrieval Integration', () => {
     expect(suonItem!.provenance).toBe('catalog:live_menu')
   })
 
-  it('enforces food-safety filtering on real catalog items', async () => {
-    // Search with seafood allergy - should exclude items like Gỏi cuốn tôm thịt or Cá hồi
-    const resultWithAllergy = await retrieveMenuCandidates(pool, {
-      allergies: ['tôm', 'hải sản'],
-      limit: 8,
-    })
-
-    expect(resultWithAllergy.candidates.length).toBeGreaterThan(0)
-    for (const candidate of resultWithAllergy.candidates) {
-      expect(candidate.name.toLowerCase()).not.toContain('tôm sú')
-      expect(candidate.name.toLowerCase()).not.toContain('cá hồi')
-      expect(candidate.safety_state).not.toBe('contains_allergen')
-      expect(candidate.safety_state).not.toBe('conflict')
-    }
-  })
-
   it('reflects authoritative price changes immediately with no parallel pricing engine', async () => {
     const catalog = await fetchAuthoritativeCatalog(pool)
     const targetItem = catalog.find((item) => item.pricing_mode === 'fixed') ?? catalog[0]

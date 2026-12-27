@@ -14,7 +14,7 @@ import type { ModelTool } from '../context.ts'
 import { TOOL_POLICIES } from '../policy/confirmation-policy.ts'
 import { ToolGateway, type ToolObservation } from '../tools/gateway.ts'
 import { retrieveMenuCandidates } from '../menu-retrieval.ts'
-import { evaluateFoodSafety, sanitizeCatalogText } from '../food-safety.ts'
+import { sanitizeCatalogText } from '../catalog-text.ts'
 import { buildMealPlans } from '../meal-planner.ts'
 import { getRestaurantInfo, restaurantFactField } from '../restaurant-info.ts'
 import { loadKnowledgeSnapshot } from '../knowledge-repository.ts'
@@ -70,8 +70,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
     execute: async (args) => {
       const knowledge = requireKnowledge(scope)
       const item = scope.catalog.find((entry) => entry.id === (args as { item_id: string }).item_id)
-      const safety = item ? evaluateFoodSafety(item, scope.next.constraints.allergies, knowledge.allergenProfiles[item.id]) : null
-      return V2_TOOL_REGISTRY.get_menu_item.output.parse({ item: item && safety ? {
+      return V2_TOOL_REGISTRY.get_menu_item.output.parse({ item: item ? {
         id: item.id, name: sanitizeCatalogText(item.name), price_vnd: item.price_vnd,
         pricing_mode: item.pricing_mode ?? 'fixed', price_min: item.price_min ?? null, price_max: item.price_max ?? null,
         category_id: item.category_id, category_name: item.category_name ? sanitizeCatalogText(item.category_name) : undefined,
@@ -80,7 +79,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
         is_signature: Boolean(item.is_signature), is_available: item.is_available &&
           (scope.next.constraints.order_mode === 'delivery' ? item.allow_delivery !== false :
             scope.next.constraints.order_mode === 'dine_in' ? item.allow_dine_in !== false : true),
-        safety_state: safety.safety_state, safety_notes: safety.notes,
+        safety_state: 'allergen_unknown', // required by the v2 contract; nothing is checked
         provenance: 'catalog:live_menu', tags: (item.tags ?? []).map(sanitizeCatalogText).slice(0, 10),
       } : null, description: item?.description ? sanitizeCatalogText(item.description) : null })
     },
@@ -152,7 +151,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
       limit: isRecommend ? 8 : Math.min(search?.limit ?? 4, 4),
       category_id: search?.category_id,
       diversify_categories: isRecommend,
-      allergies: scope.next.constraints.allergies, dislikes: scope.next.constraints.dislikes,
+      dislikes: scope.next.constraints.dislikes,
       order_mode: scope.next.constraints.order_mode,
       max_budget_vnd: scope.next.constraints.is_hard_budget ? scope.next.constraints.budget_vnd ?? undefined : undefined,
       max_spice_level: scope.next.constraints.max_spice_level }, knowledge)

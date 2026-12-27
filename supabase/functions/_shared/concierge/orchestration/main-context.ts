@@ -12,7 +12,7 @@
 import { readEnv } from '../../environment.ts'
 import { withToolTimeout } from '../tool-registry.ts'
 import { loadKnowledgeSnapshot } from '../knowledge-repository.ts'
-import { getMenuSnapshot, snapshotAllergenProfiles, snapshotServingProfiles } from '../menu/domain.ts'
+import { getMenuSnapshot, snapshotServingProfiles } from '../menu/domain.ts'
 import { fetchAuthoritativeCatalog, type MenuItemCatalogExtended } from '../menu-retrieval.ts'
 import { extractExplicitFacts } from '../memory-extractor.ts'
 import { createConciergeV2MemoryRepository } from '../memory-repository.ts'
@@ -21,9 +21,8 @@ import { normalizeIntent } from '../understanding/normalizer.ts'
 import { isRestaurantFactQuestion } from '../restaurant-info.ts'
 import type { TurnScope } from './turn-context.ts'
 
-function mergeConstraints(previous: string[], values: string[], allergy = false) {
-  const combined = [...new Set([...previous, ...values])]
-  return allergy && combined.length > 12 ? [...combined.slice(0, 11), 'unverified-additional-allergens'] : combined.slice(0, 12)
+function mergeConstraints(previous: string[], values: string[]) {
+  return [...new Set([...previous, ...values])].slice(0, 12)
 }
 
 export interface MainContext {
@@ -43,6 +42,17 @@ function dishNamedIn(text: string, catalog: MenuItemCatalogExtended[]): MenuItem
   return specific.length === 1 ? specific[0].item : undefined
 }
 
+/** Session constraints are collected even when durable memory is disabled. */
+export function collectExplicitFacts(scope: TurnScope): void {
+  const constraints = scope.next.constraints
+  const extracted = extractExplicitFacts((scope.request.message ?? '').replace(/^(?:hôm nay|bữa nay|tối nay)[, ]*/iu, ''))
+  for (const fact of extracted.facts) {
+    const key = fact.memory_type === 'dislike' ? 'dislikes' : 'preferences'
+    if (fact.is_correction) constraints[key] = constraints[key].filter((v) => normalizeIntent(v) !== normalizeIntent(fact.food))
+    else constraints[key] = mergeConstraints(constraints[key], [fact.food])
+  }
+}
+
 export async function loadMainContext(
   scope: TurnScope,
   accountRead: boolean,
@@ -58,44 +68,29 @@ export async function loadMainContext(
       return null
     }
     try {
-      // Phase 5: serving/allergen truth is menu_item_ai_profiles (cached
+      // Phase 5: serving truth is menu_item_ai_profiles (cached
       // snapshot), not knowledge.ts seeds or KV overlay. Documents/config
       // still come from the knowledge snapshot.
       const menuSnapshot = await withToolTimeout(getMenuSnapshot(pool))
       scope.knowledge.servingProfiles = snapshotServingProfiles(menuSnapshot)
-      scope.knowledge.allergenProfiles = snapshotAllergenProfiles(menuSnapshot)
     } catch {
       // Safe degradation: unprofiled items (unknown serving, unverified
       // allergens) rather than seed fallback or turn failure.
       scope.knowledge.servingProfiles = {}
-      scope.knowledge.allergenProfiles = {}
     }
   }
   const turnIntent = understanding?.intent ?? null
   const policyQuestion = /\b(?:chinh sach|quy dinh|hoan tien|huy don|doi tra|quy trinh)\b/.test(text)
   const factualQuestion = isRestaurantFactQuestion(message)
   const faq = policyQuestion || turnIntent === 'faq' || (turnIntent === 'other' && factualQuestion)
-  // Session constraints are collected even when durable memory is disabled.
-  const extracted = extractExplicitFacts(message.replace(/^(?:hôm nay|bữa nay|tối nay)[, ]*/iu, ''))
-  for (const fact of extracted.facts) {
-    const key = fact.memory_type === 'allergy' ? 'allergies' : fact.memory_type === 'dislike' ? 'dislikes' : 'preferences'
-    if (fact.is_correction) next.constraints[key] = next.constraints[key].filter((v) => normalizeIntent(v) !== normalizeIntent(fact.food))
-    else next.constraints[key] = mergeConstraints(next.constraints[key], [fact.food], key === 'allergies')
-  }
-  // Current-party allergies apply even in questions or temporary/third-party statements;
-  // those statements still never become durable memory.
-  const allergy = /(?:dị ứng|di ung)\s+(?:với\s+)?([^.;!?]+)/iu.exec(message)
-  if (allergy && !/(?:không|khong|hết|het|chưa|chua).{0,12}$/iu.test(message.slice(0, allergy.index))) {
-    const foods = allergy[1].split(/[,/]|\s+(?:và|and)\s+/iu).map((v) => v.trim().slice(0, 120)).filter(Boolean)
-    next.constraints.allergies = mergeConstraints(next.constraints.allergies, foods, true)
-  }
+  collectExplicitFacts(scope)
   if (!faq && !accountRead && record.actor.authenticated_user_id && readEnv('CONCIERGE_MEMORY_DISABLED') !== 'true') {
     const repository = createConciergeV2MemoryRepository(pool, { role: 'customer', userId: record.actor.authenticated_user_id })
-    const memory = await retrieveSelectiveMemory({ message, actor: record.actor, repository, currentSessionConstraints: [...next.constraints.allergies, ...next.constraints.dislikes] })
-    const currentConstraints = new Set((['preferences', 'dislikes', 'allergies'] as const).filter((key) => next.constraints[key].length))
+    const memory = await retrieveSelectiveMemory({ message, actor: record.actor, repository, currentSessionConstraints: next.constraints.dislikes })
+    const currentConstraints = new Set((['preferences', 'dislikes'] as const).filter((key) => next.constraints[key].length))
     for (const fact of memory.facts) {
-      const key = fact.memory_type === 'allergy' ? 'allergies' : fact.memory_type === 'dislike' ? 'dislikes' : 'preferences'
-      if (!currentConstraints.has(key) || key === 'allergies') next.constraints[key] = mergeConstraints(next.constraints[key], [fact.food], key === 'allergies')
+      const key = fact.memory_type === 'dislike' ? 'dislikes' : 'preferences'
+      if (!currentConstraints.has(key)) next.constraints[key] = mergeConstraints(next.constraints[key], [fact.food])
     }
   }
   if (!faq && !accountRead) {

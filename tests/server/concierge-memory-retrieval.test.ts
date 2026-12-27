@@ -230,7 +230,7 @@ describe('Concierge V2 Memory Retrieval (V07 Server Tests)', () => {
       expect(result.facts).toEqual([])
     })
 
-    it('prioritizes explicit allergy over all other facts', async () => {
+    it('ignores allergy facts saved before allergy support was removed', async () => {
       const storedFacts: ConciergeV2MemoryFact[] = [
         {
           id: 'fact-pref',
@@ -268,12 +268,7 @@ describe('Concierge V2 Memory Retrieval (V07 Server Tests)', () => {
         repository: repo,
       })
 
-      expect(result.facts.length).toBe(2)
-      // Allergy is first in line
-      expect(result.facts[0].memory_type).toBe('allergy')
-      expect(result.facts[0].food).toBe('đậu phộng')
-      expect(result.facts[1].memory_type).toBe('preference')
-      expect(result.facts[1].food).toBe('gà nướng mật ong')
+      expect(result.facts.map((fact) => fact.food)).toEqual(['gà nướng mật ong'])
     })
   })
 
