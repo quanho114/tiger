@@ -15,7 +15,11 @@ export const V2_TOOL_REGISTRY = {
   search_menu_items: { kind: 'read', input: query, output: ConciergeV2MenuRetrievalResultSchema },
   get_menu_item: { kind: 'read', input: z.object({ item_id: z.string().uuid() }).strict(),
     output: z.object({ item: ConciergeV2MenuCandidateSchema.nullable(), description: z.string().max(700).nullable() }).strict() },
-  recommend_meal: { kind: 'read', input: recommend, output: ConciergeV2MenuRetrievalResultSchema.extend({ plans: MealPlansSchema }) },
+  recommend_meal: { kind: 'read', input: recommend, output: ConciergeV2MenuRetrievalResultSchema.extend({ plans: MealPlansSchema,
+    // Facts for the reply. Notes are open-ended codes, some with a detail: "NOT_ON_MENU: bia".
+    notes: z.array(z.string().max(200)).max(12).default([]),
+    party: z.object({ adults: z.number().int().min(1), children: z.number().int().min(0) }).strict().optional(),
+    budget: z.object({ min: z.number().int().optional(), max: z.number().int().optional(), hard: z.boolean(), unlimited: z.boolean().optional() }).strict().optional() }) },
   lookup_restaurant_info: { kind: 'read', input: z.object({ query: z.string().max(200) }).strict(), output: z.object({
     status: z.enum(['known', 'unknown', 'unavailable']),
     source: z.enum(['operational_settings', 'approved_knowledge']).nullable(),

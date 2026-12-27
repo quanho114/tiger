@@ -38,7 +38,7 @@ export function safeConversationReply(raw: string): string | null {
   const text = normalizeIntent(reply)
   if (/\b(?:dia chi (?:la|cua|nam tai)|hotline(?: la)?|so dien thoai(?: la)?|dien thoai nha hang|zalo(?: la)?|facebook(?: la)?|gio mo cua|gio dong cua|mo cua luc|dong cua luc|nguyen lieu cua mon|thanh phan cua mon|chua hanh|khuyen mai|mien phi|bao hanh|wifi mien phi|bai xe o dau|do xe o dau|ship den|giao hang den|giao mon den)\b/.test(text) ||
       /\b(?:nha hang|quan|tiger|ben minh|ben em|nha minh|chung toi)\b.{0,60}\b(?:nam o|dia chi|co dia chi|co ban(?: trong)?|con ban|het ban|nhan dat|co phong rieng|giao den|mo cua luc|dong cua luc|phuc vu den)\b/.test(text) ||
-      /\b(?:mon|ga|bo|ca|tom|rau|com|lau)\b.{0,50}\b(?:gia|con mon|het mon|gom|chua hanh|co chua|ngon nhat)\b/.test(text)) return null
+      /\b(?:mon|ga|bo|ca|tom|rau|com|lau)\b.{0,50}\b(?:(?<!danh )gia|con mon|het mon|gom|chua hanh|co chua|ngon nhat)\b/.test(text)) return null
   return reply
 }
 

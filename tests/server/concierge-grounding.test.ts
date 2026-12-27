@@ -304,10 +304,14 @@ it('gives a guest a priced meal set for a group budget without verified serving 
     idle_expires_at: new Date().toISOString(), absolute_expires_at: new Date().toISOString(), idempotency: [] } as ConciergeV2SessionRecord
   const turn = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
     message: '4 người ăn gì khoảng 800k?' }, record, pool, model)
-  expect(turn.result.cards).toMatchObject([{ type: 'meal_plan', subtotal_vnd: 450000,
-    validation_status: 'WARNING' }])
+  const plan = turn.result.cards[0]
+  if (plan.type !== 'meal_plan') throw new Error('expected a meal plan')
+  expect(plan.validation_status).toBe('WARNING')
+  // Quantities follow the party; about 800k may be passed by 5% at most.
+  expect(plan.subtotal_vnd).toBeGreaterThanOrEqual(450000)
+  expect(plan.subtotal_vnd).toBeLessThanOrEqual(840000)
   expect(turn.next.constraints).toMatchObject({ adults: 4, budget_vnd: 800000, party_size_confirmed: true })
-  expect(turn.result.suggested_actions).toContain('Gợi ý mâm dưới 380k')
+  expect(turn.result.suggested_actions).toContain(`Gợi ý mâm dưới ${Math.floor(Math.min(800000, plan.subtotal_vnd) * 0.85 / 10_000) * 10}k`)
 })
 it('keeps group and spice context while replacing a rejected protein', async () => {
   const pool = menuPool([
@@ -482,7 +486,8 @@ it('builds a priced meal plan and keeps its lines as pending suggestions', async
   const card = suggestion.result.cards.find(value => value.type === 'meal_plan')
   expect(card).toBeDefined()
   const group = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(), message: 'Gợi ý mâm cho 4 người' }, record, pool, llm)
-  expect(group.result.cards).toMatchObject([{ type: 'meal_plan', show_price: false }])
+  // Without a budget the assistant asks once before planning.
+  expect(group.result.cards).toEqual([])
   expect(card?.show_price).toBe(true)
   expect(card?.subtotal_vnd).toBe(360000)
   expect(card?.lines.map(line => line.quantity)).toEqual([2, 1])

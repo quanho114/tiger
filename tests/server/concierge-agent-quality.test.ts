@@ -76,10 +76,12 @@ describe('Concierge agent response quality', () => {
     const turn = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
       message: '4 người ăn gì không cay, tối đa 500k?' }, makeRecord(), pool,
     new ConciergeLlmOrchestrator({ customAdapter: adapter }))
-    expect(calls[0].tools).toContain('recommend_meal')
+    // The server already knows a mâm is wanted, so it plans first and calls the model once.
+    expect(calls).toHaveLength(1)
+    expect(calls[0].tools).toEqual([])
     expect(calls[0].system).toContain('Never use a canned greeting')
-    expect(calls[1].exchanges).toEqual(['recommend_meal'])
-    expect(calls[1].message).toContain('4 người ăn gì')
+    expect(calls[0].exchanges).toEqual(['recommend_meal'])
+    expect(calls[0].message).toContain('4 người ăn gì')
     expect(turn.result.message).toContain('khẩu vị')
     expect(turn.result.cards.length).toBeGreaterThan(0)
     expect(turn.next.constraints).toMatchObject({ adults: 4, max_spice_level: 0, budget_vnd: 500000 })
@@ -143,7 +145,7 @@ describe('Concierge agent response quality', () => {
     expect(turn.result.cards).toEqual([])
   })
 
-  it('asks the model to repair an unsafe draft and accepts only the grounded revision', async () => {
+  it('asks the model to repair an unsafe reply and accepts only the grounded revision', async () => {
     const { pool } = makePool(menu())
     const prompts: string[] = []
     let call = 0
@@ -151,14 +153,14 @@ describe('Concierge agent response quality', () => {
       prompts.push(message)
       call++
       if (!context.bounded?.exchanges.length) return answer('', [{ id: 'meal_search', name: 'recommend_meal', arguments: {} }])
-      if (call === 2) return answer('Món này giá 999999 đồng và chắc chắn an toàn dị ứng.')
+      if (call === 1) return answer('Món này giá 999999 đồng và chắc chắn an toàn dị ứng.')
       return answer('Mình tìm được các món phù hợp với yêu cầu. Chi tiết đã xác minh nằm trong các thẻ bên dưới.')
     }
     const turn = await orchestrateGroundedTurn({ protocol_version: 'concierge-v2', request_id: crypto.randomUUID(),
-      message: 'Gợi ý mâm cho 3 người' }, makeRecord(), pool,
+      message: 'Gợi ý mâm cho 3 người khoảng 500k' }, makeRecord(), pool,
     new ConciergeLlmOrchestrator({ customAdapter: adapter }))
-    expect(call).toBe(3)
-    expect(prompts[2]).toContain('previous draft failed grounding checks')
+    expect(call).toBe(2)
+    expect(prompts[1]).toContain('previous draft failed grounding checks')
     expect(turn.result.message).toContain('Chi tiết đã xác minh')
     expect(turn.result.message).not.toContain('999999')
   })

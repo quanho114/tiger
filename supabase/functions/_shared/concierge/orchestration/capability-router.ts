@@ -13,6 +13,7 @@ import type {
 } from '../../contracts/concierge-v2.ts'
 import type { TurnUnderstanding } from '../understanding/types.ts'
 import { mentionsAllergy } from '../understanding/food-language.ts'
+import type { MealTurn } from './meal-flow.ts'
 import { isRestaurantFactQuestion, restaurantFactField } from '../restaurant-info.ts'
 
 export type CapabilityRoute =
@@ -22,6 +23,7 @@ export type CapabilityRoute =
   | 'reservation'
   | 'allergy_notice'
   | 'conversation'
+  | 'meal'
   | 'main'
 
 export interface RouteInput {
@@ -29,6 +31,8 @@ export interface RouteInput {
   record: ConciergeV2SessionRecord
   understanding: TurnUnderstanding | null
   message: string
+  /** Decision of resolveMealTurn, when the turn is about a mâm. */
+  meal?: MealTurn | null
 }
 
 /** Cheap pure derivations shared by router and orchestrator. */
@@ -54,6 +58,8 @@ export function resolveRoute(input: RouteInput): CapabilityRoute {
   if (turnIntent === 'reservation') return 'reservation'
   // Dishes are not checked for allergens, so never answer with suggestions. The written policy may still be looked up.
   if (mentionsAllergy(message) && !/\b(?:chinh sach|quy dinh)\b/.test(searchForm)) return 'allergy_notice'
+
+  if (input.meal) return 'meal'
 
   // "ok", "chốt", "không": nothing to look up, so the model just answers.
   if (understanding?.dishReply === 'confirm' || understanding?.dishReply === 'reject') return 'conversation'

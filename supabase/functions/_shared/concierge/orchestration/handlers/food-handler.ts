@@ -15,7 +15,8 @@ import type { ToolExchange } from '../../context.ts'
 import type { TurnScope } from '../turn-context.ts'
 import type { ModelToolCall } from '../tool-runner.ts'
 import { CONCIERGE_MAX_LISTED_DISHES } from '../../../contracts/concierge-v2.ts'
-import { namesDish, resolveFoodTopic } from '../food-topic.ts'
+import { resolveFoodTopic } from '../food-topic.ts'
+import { currentMeal } from '../meal-flow.ts'
 
 function showPrice(scope: TurnScope): boolean {
   const text = scope.understanding?.searchForm ?? ''
@@ -35,9 +36,7 @@ export function buildFallbackCalls(
   const turnIntent = scope.understanding?.intent ?? null
   return viewedItem || namedExactItem
     ? [{ name: 'get_menu_item', arguments: { item_id: (viewedItem ?? namedExactItem)!.id } }]
-    : [{ name: accountRead ? (turnIntent === 'order_history' ? 'get_recent_orders' : 'get_saved_addresses') : faq ? 'lookup_restaurant_info' :
-      scope.next.constraints.party_size_confirmed && !namesDish(resolveFoodTopic(scope).text) &&
-      scope.understanding?.constraintsDelta.itemPriceCeilingVnd === undefined ? 'recommend_meal' : 'search_menu_items',
+    : [{ name: accountRead ? (turnIntent === 'order_history' ? 'get_recent_orders' : 'get_saved_addresses') : faq ? 'lookup_restaurant_info' : 'search_menu_items',
       arguments: faq ? { query: message.slice(0, 200) } : {} }]
 }
 
@@ -52,8 +51,8 @@ export function activeToolsFor(
     ? V2_READ_TOOLS.filter((tool) => tool.name === (turnIntent === 'order_history' ? 'get_recent_orders' : 'get_saved_addresses'))
     : faq || (factualQuestion && turnIntent !== 'food')
       ? V2_READ_TOOLS.filter((tool) => tool.name === 'lookup_restaurant_info')
-      : V2_READ_TOOLS.filter((tool) => tool.name === 'search_menu_items' || tool.name === 'get_menu_item' ||
-        (tool.name === 'recommend_meal' && scope.next.constraints.party_size_confirmed))
+      // The server plans a mâm itself (meal-handler), so here the guest is asking about dishes.
+      : V2_READ_TOOLS.filter((tool) => tool.name === 'search_menu_items' || tool.name === 'get_menu_item')
 }
 
 export function applyMenuItemObservation(scope: TurnScope, exchange: ToolExchange): void {
@@ -75,8 +74,9 @@ export function applyCandidateObservation(scope: TurnScope, exchange: ToolExchan
     : []
   const planCards = plans.map((plan) => {
     const planId = crypto.randomUUID()
-    return { type: 'meal_plan' as const, show_price: showPrice(scope), plan_id: planId, lines: plan.lines.map((line) => ({ ...line,
+    return { type: 'meal_plan' as const, show_price: true, plan_id: planId, lines: plan.lines.map((line) => ({ ...line,
       suggestion_id: crypto.randomUUID() })), subtotal_vnd: plan.subtotal_vnd,
+      subtotal_min_vnd: plan.subtotal_min_vnd, subtotal_max_vnd: plan.subtotal_max_vnd,
       validation_status: plan.validation_status, warnings: plan.warnings }
   })
   // Search results are already limited where they are retrieved.
@@ -88,9 +88,11 @@ export function applyCandidateObservation(scope: TurnScope, exchange: ToolExchan
     quantity: line.quantity, plan_id: card.plan_id, state_version: committedStateVersion + 1,
   }))) : displayedCandidates.map((c) => ({ suggestion_id: crypto.randomUUID(), menu_item_id: c.id, name: c.name, quantity: 1, state_version: committedStateVersion + 1 }))
   // Keep what this turn already listed and, for "món khác", everything shown so far so nothing comes back.
+  // The mâm stays available for edits after a look at single dishes; a new mâm replaces it.
   const keepsShown = resolveFoodTopic(scope).others
+  const meal = new Set(currentMeal(scope.next.pending_items).map((item) => item.suggestion_id))
   const earlier = plans.length ? [] : (scope.next.pending_items ?? []).filter((item) =>
-    keepsShown || item.state_version === committedStateVersion + 1)
+    keepsShown || meal.has(item.suggestion_id) || item.state_version === committedStateVersion + 1)
   scope.next.pending_items = [...suggestions, ...earlier].slice(0, CONCIERGE_MAX_LISTED_DISHES)
   scope.next.pending_suggestion_ids = scope.next.pending_items.map((p) => p.suggestion_id)
   scope.result.cards.push(...(plans.length ? planCards : displayedCandidates.map((item, index) => ({ type: 'draft_suggestion' as const, show_price: showPrice(scope), item, suggestion_id: suggestions[index].suggestion_id }))))

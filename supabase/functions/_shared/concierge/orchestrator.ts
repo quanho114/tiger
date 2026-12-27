@@ -19,6 +19,8 @@ import { mentionsAllergy } from './understanding/food-language.ts'
 import { ALLERGY_NOTICE, handleAllergyNotice, handleRefresh, handleConversation } from './orchestration/handlers/conversation-handler.ts'
 import { handleAccountRefusal, applyAccountObservation } from './orchestration/handlers/account-handler.ts'
 import { handleRestaurantFact, applyLookupObservation } from './orchestration/handlers/restaurant-handler.ts'
+import { handleMealPlan, handleMealQuestion } from './orchestration/handlers/meal-handler.ts'
+import { currentMeal, resolveMealTurn, settleMealState } from './orchestration/meal-flow.ts'
 import { handleReservationCheck } from './orchestration/handlers/reservation-handler.ts'
 import { buildFallbackCalls, activeToolsFor, applyMenuItemObservation, applyCandidateObservation } from './orchestration/handlers/food-handler.ts'
 import type { TurnScope } from './orchestration/turn-context.ts'
@@ -83,8 +85,13 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
   const text = understanding ? understanding.searchForm : normalizeIntent(message)
   const turnIntent = understanding?.intent ?? null
   const dishReply = understanding?.dishReply ?? 'none'
-  if (understanding) next.constraints = mergeConstraintDelta(next.constraints, understanding.constraintsDelta)
-  const replacement = next.pending_items?.length ? /^(?:doi|thay)\s+mon\s+(.+?)(?:\s+(?:di|nhe|nha))?$/.exec(text) : null
+  const meal = resolveMealTurn({ message, understanding, constraints: next.constraints, pending: next.pending_items, transcript: next.transcript })
+  if (meal) next.constraints = meal.constraints
+  else if (understanding) {
+    next.constraints = settleMealState(mergeConstraintDelta(next.constraints, understanding.constraintsDelta), message,
+      understanding.constraintsDelta.budgetVnd !== undefined)
+  }
+  const replacement = next.pending_items?.length && (!meal || meal.rejectsFood) ? /^(?:doi|thay)\s+mon\s+(.+?)(?:\s+(?:di|nhe|nha))?$/.exec(text) : null
   if (replacement) next.constraints.dislikes = mergeConstraints(next.constraints.dislikes, [replacement[1]])
   if (request.page_context?.order_mode) next.constraints.order_mode = request.page_context.order_mode
 
@@ -94,17 +101,18 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     userId: record.actor.authenticated_user_id ?? undefined,
   })
   if (dishReply === 'reject' || dishReply === 'reject_named') {
-    next.pending_items = []
-    next.pending_suggestion_ids = []
+    // The mâm stays, so "bỏ rượu" still works after "để xem".
+    next.pending_items = currentMeal(next.pending_items)
+    next.pending_suggestion_ids = next.pending_items.map((item) => item.suggestion_id)
   }
 
   const scope: TurnScope = {
     request, record, pool, capability, understanding, next, result, budget,
     helpers: { askModel, modelConversation, modelGroundedReply, onActivity, onSafeText, signal },
-    toolEvents: [], knowledge: null, catalog: [], reservationQuery: null,
+    toolEvents: [], knowledge: null, catalog: [], reservationQuery: null, meal,
   }
   const gateway = createTurnGateway(scope)
-  const route = resolveRoute({ request, record, understanding, message })
+  const route = resolveRoute({ request, record, understanding, message, meal })
 
   if (route === 'refresh') {
     await handleRefresh(scope)
@@ -133,10 +141,20 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
     return finish()
   }
 
+  if (route === 'meal' && meal?.kind === 'ask') {
+    await handleMealQuestion(scope, meal)
+    return finish()
+  }
+
   const accountRead = isAccountRead(turnIntent)
   if (!accountRead) onActivity?.(turnIntent === 'faq' ? 'checking_info' : 'checking_menu')
   const main = await loadMainContext(scope, accountRead)
   if (!main) return finish()
+
+  if (route === 'meal' && meal) {
+    await handleMealPlan(scope, gateway, meal)
+    return finish()
+  }
 
   if (request.action?.type === 'answer_clarification') {
     const { choice_field: field, choice_value: value } = request.action
@@ -164,33 +182,54 @@ export async function orchestrateGroundedTurn(request: ConciergeV2TurnRequest, r
   return finish()
 }
 
-function compactToolExchanges(exchanges: ToolExchange[]): ToolExchange[] {
-  const compactMenuItem = (value: unknown) => {
-    const source = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-    const item: Record<string, unknown> = { ...source, price_on_card: source.pricing_mode === 'range' && source.price_min != null && source.price_max != null
-      ? 'range' : (source.pricing_mode ?? 'fixed') === 'fixed' && source.price_vnd != null ? 'fixed' : undefined }
-    return Object.fromEntries(['name', 'price_on_card', 'category_name', 'is_available', 'spice_level', 'safety_state']
-      .filter(key => item[key] !== undefined).map(key => [key, item[key]]))
-  }
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+
+/** Only what the reply can use: names, what sets a dish apart, and the totals it may mention. */
+function compactMenuItem(value: unknown, brief = false) {
+  const item = record(value)
+  const mode = item.pricing_mode ?? 'fixed'
+  const priceOnCard = mode === 'range' && item.price_min != null && item.price_max != null ? 'range' : mode === 'fixed' && item.price_vnd != null ? 'fixed' : 'not verified'
+  return { name: item.name,
+    ...(!(brief && priceOnCard !== 'not verified') && { price_on_card: priceOnCard }),
+    ...(!brief && item.category_name !== undefined && { category_name: item.category_name }),
+    ...(item.is_available === false && { is_available: false }),
+    ...(Boolean(item.spice_level) && { spice_level: item.spice_level }) }
+}
+
+/** Facts behind the planner's note codes; the model rewords them, so no code can reach the guest. */
+const MEAL_NOTES: Record<string, string> = {
+  PORTIONS_ESTIMATED: 'amounts are only an estimate, the restaurant has not confirmed portions',
+  NO_HOTPOT_BUDGET: 'no lẩu because of the budget',
+  NO_HOTPOT_AVAILABLE: 'no suitable lẩu',
+  NO_DRINK: 'no drink included',
+  BUDGET_LEFT_OVER: 'part of the budget is unspent',
+  NOT_ENOUGH_FOR_PARTY: 'clearly too little food for the group; say so honestly',
+  OVER_SOFT_BUDGET: 'slightly above the budget',
+  CHANGE_NOT_POSSIBLE: 'the requested change could not be made',
+}
+
+export function compactToolExchanges(exchanges: ToolExchange[]): ToolExchange[] {
   return exchanges.map(exchange => {
-    const value = exchange.result && typeof exchange.result === 'object' ? exchange.result as Record<string, unknown> : {}
-    let result: unknown = value
-    if (exchange.name === 'search_menu_items' || exchange.name === 'recommend_meal') {
-      const candidates = Array.isArray(value.candidates) ? value.candidates.map(compactMenuItem) : []
-      const plans = Array.isArray(value.plans) ? value.plans.map(rawPlan => {
-        const plan = rawPlan && typeof rawPlan === 'object' ? rawPlan as Record<string, unknown> : {}
-        const lines = Array.isArray(plan.lines) ? plan.lines.map(rawLine => {
-          const line = rawLine && typeof rawLine === 'object' ? rawLine as Record<string, unknown> : {}
-          return { item: compactMenuItem(line.item), quantity: line.quantity }
-        }) : []
-        return { lines, validation_status: plan.validation_status, warnings: plan.warnings }
-      }) : undefined
-      result = { candidates, plans, allergy_warning: value.allergy_warning,
-        staff_confirmation_required: value.staff_confirmation_required, relaxed_filters: value.relaxed_filters }
-    } else if (exchange.name === 'get_menu_item') {
-      result = { item: value.item ? compactMenuItem(value.item) : null, description: value.description }
-    }
-    return { ...exchange, result }
+    const value = record(exchange.result)
+    if (exchange.name === 'get_menu_item') return { ...exchange, result: { item: value.item ? compactMenuItem(value.item) : null, description: value.description } }
+    if (exchange.name !== 'search_menu_items' && exchange.name !== 'recommend_meal') return { ...exchange, result: value }
+    const { candidates: rawCandidates, plans: rawPlans, total_matching: total, relaxed_filters: relaxed,
+      staff_confirmation_required: _staff, allergy_warning: _warning, notes, ...facts } = value
+    const candidates = Array.isArray(rawCandidates) ? rawCandidates : []
+    const plans = (Array.isArray(rawPlans) ? rawPlans : []).map(rawPlan => {
+      const plan = record(rawPlan)
+      const min = plan.subtotal_min_vnd ?? plan.subtotal_vnd, max = plan.subtotal_max_vnd ?? plan.subtotal_vnd
+      return { dishes: (Array.isArray(plan.lines) ? plan.lines : []).map(line => `${record(line).quantity} × ${String(record(record(line).item).name)}`),
+        ...(min === max ? { total_vnd: max } : { total_min_vnd: min, total_max_vnd: max }),
+        ...(Array.isArray(plan.warnings) && plan.warnings.length && { warnings: plan.warnings }) }
+    })
+    return { ...exchange, result: {
+      // The cards show the plan, so the dishes it was picked from would only invite talk of others.
+      ...(plans.length ? { plans } : { candidates: candidates.map(item => compactMenuItem(item, candidates.length > 8)),
+        ...(typeof total === 'number' && total > candidates.length && { total_matching: total }) }),
+      ...(Array.isArray(relaxed) && relaxed.length && { relaxed_filters: relaxed }),
+      ...(Array.isArray(notes) && notes.length && { notes: notes.map(note => MEAL_NOTES[String(note)] ?? note) }),
+      ...facts } }
   })
 }
 

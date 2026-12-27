@@ -21,6 +21,7 @@ import type { KnowledgeSnapshot } from '../knowledge.ts'
 import type { MenuItemCatalogExtended } from '../menu-retrieval.ts'
 import type { ToolEvent } from '../tools/gateway.ts'
 import type { LlmResponse } from '../llm.ts'
+import type { MealTurn } from './meal-flow.ts'
 
 export interface TurnHelpers {
   askModel: (
@@ -55,4 +56,6 @@ export interface TurnScope {
   catalog: MenuItemCatalogExtended[]
   /** Set by reservation-handler before gateway executes availability. */
   reservationQuery: { startsAt: string; guests: number } | null
+  /** Set when this turn asks for, answers about or edits a mâm. */
+  meal?: MealTurn | null
 }

@@ -10,8 +10,9 @@ export function suggestConciergeActions(result: ConciergeV2StoredTurnResult, sta
       const lowerBudget = Math.floor(currentCeiling * 0.85 / 10_000) * 10
       actions.push(`Gợi ý mâm dưới ${lowerBudget}k`)
     }
-    if (state.constraints.max_spice_level !== 0) actions.push('Gợi ý mâm không cay')
-    return actions.slice(0, 3)
+    const drink = plan.lines.some(line => /^r(?:ượ|uo)u(?!\p{L})/iu.test(line.item.name))
+    const hotpot = plan.lines.some(line => /^l(?:ẩ|a)u(?!\p{L})/iu.test(line.item.name))
+    return ['Đổi mâm khác', ...actions, ...(drink ? ['Bỏ rượu'] : hotpot ? ['Đổi lẩu khác'] : [])].slice(0, 3)
   }
   const detail = result.cards.find(card => card.type === 'menu_item_detail')
   if (detail?.type === 'menu_item_detail') {

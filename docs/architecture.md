@@ -145,6 +145,12 @@ seeds only. The public read-tool
 loop uses this snapshot for restaurant facts and serving sizes. The assistant does
 not check allergies: guests who mention one get a fixed notice to ask staff.
 Allergen profiles remain admin-only data.
+Set-meal (mâm) turns have their own route. `understanding/meal-language.ts` reads
+money, party size, wishes and edits; `orchestration/meal-flow.ts` decides whether
+to ask once or to plan, and keeps its memory in the optional `meal_purpose`
+constraint; `orchestration/meal-planning.ts` maps the guest's words to live dishes
+and calls the pure `meal-planner.ts` through the `recommend_meal` gateway tool.
+These turns use one model call, to write the reply.
 Meal suggestions are priced from the current catalog and are display-only. The
 assistant has no cart: customers add dishes themselves on the menu page (`/menu`).
 `stored-session.ts` drops draft fields from sessions saved by older versions.

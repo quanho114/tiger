@@ -38,7 +38,8 @@ import {
 import { CONCIERGE_MAX_LISTED_DISHES } from '../../contracts/concierge-v2.ts'
 import { namesDish, resolveFoodTopic, wantsAllSpecialties } from './food-topic.ts'
 import { sanitizeCatalogText } from '../catalog-text.ts'
-import { buildMealPlans } from '../meal-planner.ts'
+import { planTurnMeal } from './meal-planning.ts'
+import { readMealState } from './meal-flow.ts'
 import { getRestaurantInfo, restaurantFactField } from '../restaurant-info.ts'
 import { loadKnowledgeSnapshot } from '../knowledge-repository.ts'
 import { searchRestaurantKnowledge } from '../rag.ts'
@@ -228,7 +229,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
     }
 
     // Money for a whole mâm says nothing about the price of one dish.
-    const mealCeiling = constraints.is_hard_budget ? constraints.budget_vnd ?? undefined : undefined
+    const mealCeiling = constraints.is_hard_budget && !readMealState(constraints)?.ownBudget ? constraints.budget_vnd ?? undefined : undefined
     const retrieve = (pool: typeof pools[number]) =>
       retrieveMenuCandidates(vegetarianGuest ? pool.items.filter(isVegetarianDish) : pool.items, {
         query: pool.query,
@@ -258,14 +259,7 @@ export function registerTurnExecutors(gateway: ToolGateway, scope: TurnScope): v
   gateway.register({
     ...read('recommend_meal'),
     name: 'recommend_meal',
-    execute: async () => {
-      const candidates = await retrieveMenuCandidates(scope.catalog, {
-        limit: 8, diversify_categories: true, dislikes: scope.next.constraints.dislikes,
-        order_mode: scope.next.constraints.order_mode, max_spice_level: scope.next.constraints.max_spice_level,
-      }, requireKnowledge(scope))
-      const plans = buildMealPlans(candidates.candidates, scope.next.constraints, requireKnowledge(scope))
-      return V2_TOOL_REGISTRY.recommend_meal.output.parse({ ...candidates, plans })
-    },
+    execute: async () => V2_TOOL_REGISTRY.recommend_meal.output.parse(await planTurnMeal(scope)),
   })
 
   gateway.register({
