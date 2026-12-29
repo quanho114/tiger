@@ -12,7 +12,7 @@ const user = {
 
 async function seedAdminSession(page: Page) {
   await page.addInitScript(mockUser => {
-    localStorage.setItem('tiger345_auth_token', JSON.stringify({
+    localStorage.setItem('tiger345_admin_auth_token', JSON.stringify({
       access_token: 'mock-access', refresh_token: 'mock-refresh',
       expires_at: Math.floor(Date.now() / 1000) + 3600, user: mockUser,
     }))
@@ -132,7 +132,7 @@ test('dashboard retries a failed load and reports a failed quick confirmation be
   await page.getByRole('button', { name: 'Nhận đơn', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('Chưa thể nhận đơn thử nghiệm')
   await page.getByRole('button', { name: 'Nhận đơn', exact: true }).click()
-  await expect(page.getByText('Đã nhận · Chờ bếp', { exact: true })).toBeVisible()
+  await expect(page.getByText('Đã nhận', { exact: true })).toBeVisible()
   expect(submissions).toBe(2)
 })
 

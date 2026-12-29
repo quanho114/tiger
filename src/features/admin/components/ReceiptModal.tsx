@@ -88,7 +88,7 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng hóa đơn"
-            className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+            className="elera-icon-btn shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -99,11 +99,11 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
           <div
             id="printable-receipt"
             ref={paperRef}
-            className="bg-white p-3 sm:p-5 rounded-xl border border-slate-200/80 shadow-xs font-sans text-slate-800 text-xs max-w-sm mx-auto"
+            className="bg-white p-3 sm:p-5 rounded-xl border border-slate-200/80 font-sans text-slate-800 text-xs max-w-sm mx-auto"
           >
             {/* Store Header */}
             <div className="text-center pb-4 border-b border-dashed border-slate-300">
-              <h2 className="text-base font-bold tracking-tight text-slate-900 uppercase">
+              <h2 className="text-base font-semibold tracking-tight text-slate-900 uppercase">
                 {settings?.name || (settingsError ? 'Thông tin quán chưa tải được' : 'Đang tải thông tin quán...')}
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">{settings?.address}</p>
@@ -193,7 +193,7 @@ export const ReceiptModal: FC<ReceiptModalProps> = ({
                   <span className="font-mono">-{discount.toLocaleString('vi-VN')}đ</span>
                 </div>
               )}
-              <div className="flex justify-between pt-1.5 border-t border-slate-200 text-sm font-bold text-slate-900">
+              <div className="flex justify-between pt-1.5 border-t border-slate-200 text-sm font-semibold text-slate-900">
                 <span>TỔNG CỘNG:</span>
                 <span className="font-mono text-blue-600">{total.toLocaleString('vi-VN')}đ</span>
               </div>

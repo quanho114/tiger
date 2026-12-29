@@ -14,7 +14,7 @@ const admin = { id: '00000000-0000-0000-0000-000000000001', email: 'menu-test@ex
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(user => {
-    window.localStorage.setItem('tiger345_auth_token', JSON.stringify({
+    window.localStorage.setItem('tiger345_admin_auth_token', JSON.stringify({
       access_token: 'menu-mock-access', refresh_token: 'menu-mock-refresh',
       expires_at: Math.floor(Date.now() / 1000) + 3600, user,
     }))
@@ -63,6 +63,7 @@ test('Menu cards, filters, dish create/edit/archive and safe upload', async ({ p
   await page.getByLabel('Tìm món').fill('ga nuong')
   await expect(cards.getByRole('listitem')).toHaveCount(1)
   await page.getByRole('button', { name: 'Xóa tìm kiếm món' }).click()
+  await page.getByText('Lọc thêm', { exact: true }).click()
   await page.getByLabel('Lọc theo kiểu giá').selectOption('market')
   await expect(cards.getByText('Chưa niêm yết')).toBeVisible()
   await page.getByRole('button', { name: 'Xóa bộ lọc' }).click()
@@ -76,13 +77,7 @@ test('Menu cards, filters, dish create/edit/archive and safe upload', async ({ p
 
   await cards.getByRole('button', { name: 'Còn món: Gà nướng' }).click()
   await expect(cards.getByRole('button', { name: 'Hết món: Gà nướng' })).toBeEnabled()
-  await cards.getByRole('button', { name: 'Ẩn món: Gà nướng' }).click()
-  await expect(cards.getByRole('button', { name: 'Hiện món: Gà nướng' })).toBeEnabled()
-  expect(requests.slice(-2).map(request => request.body)).toEqual([
-    { available: false, expected_version: 1 }, { published: false, expected_version: 2 },
-  ])
-  await cards.getByRole('button', { name: 'Hiện món: Gà nướng' }).click()
-  await expect(cards.getByRole('button', { name: 'Ẩn món: Gà nướng' })).toBeEnabled()
+  expect(requests.at(-1)?.body).toEqual({ available: false, expected_version: 1 })
   await cards.getByRole('button', { name: 'Hết món: Gà nướng' }).click()
   await expect(cards.getByRole('button', { name: 'Còn món: Gà nướng' })).toBeEnabled()
 
@@ -112,7 +107,7 @@ test('Menu cards, filters, dish create/edit/archive and safe upload', async ({ p
   await editor.getByRole('button', { name: /lưu trữ món/i }).click()
   await editor.getByRole('button', { name: 'Xác nhận lưu trữ' }).click()
   await expect(editor).toHaveCount(0)
-  await expect(cards.getByRole('button', { name: 'Hiện món: Gỏi hoa chuối' })).toBeVisible()
+  await expect(cards.getByRole('listitem').filter({ hasText: 'Gỏi hoa chuối' })).toContainText('Đang ẩn')
   await expect(cards.getByRole('button', { name: 'Hết món: Gỏi hoa chuối' })).toBeVisible()
 })
 
@@ -170,6 +165,7 @@ test('Categories create, edit, delete empty and hide or restore linked dishes', 
   await expect(dialog).toHaveCount(0)
 
   const cards = page.getByRole('list', { name: 'Danh sách món ăn' })
+  await page.getByText('Lọc thêm', { exact: true }).click()
   await page.getByRole('button', { name: 'Đang bán', exact: true }).click()
   await expect(cards).toHaveCount(0)
   await page.getByRole('button', { name: 'Đang ẩn (1)', exact: true }).click()

@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef, type FC, type FormEvent } from 'react'
 import {
-  Bot,
   KeyRound,
   Link2,
   Cpu,
@@ -158,48 +157,30 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
 
   return (
     <form onSubmit={handleSave} className="space-y-5">
-      {/* Status banner */}
-      <div
-        className={`rounded-2xl border p-4 flex items-center gap-3 shadow-2xs ${
-          isConfigured
-            ? 'bg-emerald-50/70 border-emerald-200'
-            : 'bg-slate-50 border-slate-200'
-        }`}
-      >
-        <div
-          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-            isConfigured ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-white'
-          }`}
-        >
-          <Bot className="w-4.5 h-4.5" />
-        </div>
-        <div className="min-w-0">
-          <div className="text-xs font-bold text-slate-900">
-            {isConfigured
+      {/* Status and connection */}
+      <div className="admin-panel">
+      <div className="admin-panel-head">
+        <div>
+          <h2>{isConfigured
               ? `Đã lưu cấu hình AI chung (${config?.provider})`
               : config?.enabled && !config.configuration_valid
                 ? 'URL đã lưu không được server chấp nhận'
-                : 'Chưa lưu cấu hình AI cho chatbot'}
-          </div>
-          <div className="text-[11px] text-slate-600">
-            {isConfigured
+                : 'Chưa lưu cấu hình AI cho chatbot'}</h2>
+          <p>{isConfigured
               ? 'Cấu hình hợp lệ, chưa xác minh kết nối. Bấm Kiểm tra kết nối để thử model từ server.'
-              : 'Chọn nhà cung cấp, nhập API key, bật chatbot rồi lưu để khách có thể trò chuyện.'}
-          </div>
+              : 'Chọn nhà cung cấp, nhập API key, bật chatbot rồi lưu để khách có thể trò chuyện.'}</p>
         </div>
         <button
           type="button"
           onClick={() => setEnabled((v) => !v)}
-          className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 cursor-pointer ${
-            enabled
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
+          aria-pressed={enabled}
+          className={enabled ? 'elera-btn-primary' : 'elera-btn-secondary'}
         >
           <Power className="w-3.5 h-3.5" />
           <span>{enabled ? 'Đang bật' : 'Đang tắt'}</span>
         </button>
       </div>
+      <div className="admin-panel-body space-y-5">
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Provider */}
@@ -208,7 +189,7 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
           <select
             value={provider}
             onChange={(e) => setProvider(e.target.value)}
-            className="w-full px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            className="elera-input w-full"
           >
             {PROVIDERS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -229,7 +210,7 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder={MODEL_HINTS[provider] || 'Tên model'}
-            className="w-full px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
+            className="elera-input w-full"
           />
         </label>
       </div>
@@ -245,9 +226,9 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
           placeholder="Để trống = dùng mặc định của hãng. VD cổng OpenAI: https://api.9router.ai/v1"
-          className="w-full px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
+          className="elera-input w-full"
         />
-        <span className="block text-[11px] text-slate-500 mt-1">
+        <span className="block text-xs text-slate-500 mt-1">
           {config?.local_gateway_enabled
             ? 'Gateway local: chỉ đúng URL cấu hình trên server dev; production vẫn yêu cầu HTTPS được cho phép.'
             : 'Chỉ dùng HTTPS trên tên miền đã được máy chủ cho phép. Gateway local cần được bật riêng trên server dev.'}
@@ -260,7 +241,7 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
           <KeyRound className="w-3.5 h-3.5 text-slate-400" />
           <span>API Key</span>
           {config?.has_key && (
-            <span className="ml-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-[10px]">
+            <span className="ml-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-xs">
               {config.api_key_masked || 'đã lưu'}
             </span>
           )}
@@ -272,12 +253,12 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={config?.has_key ? 'Để trống để giữ key cũ, nhập để thay key mới' : 'Dán API key vào đây'}
             autoComplete="off"
-            className="w-full pl-3 pr-10 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
+            className="elera-input w-full !pl-3 !pr-12"
           />
           <button
             type="button"
             onClick={() => setShowKey((v) => !v)}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+            className="elera-icon-btn absolute top-0 right-0"
             aria-label={showKey ? 'Ẩn key' : 'Hiện key'}
           >
             {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -287,7 +268,7 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
 
       {/* Test result */}
       {testResult && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-emerald-50 text-xs text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span className="font-medium">{testResult}</span>
         </div>
@@ -299,7 +280,7 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
           type="button"
           onClick={handleTest}
           disabled={isTesting || isSaving}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+          className="elera-btn-secondary"
         >
           <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? 'animate-pulse' : ''}`} />
           <span>{isTesting ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}</span>
@@ -307,11 +288,13 @@ export const ConciergeLlmSection: FC<ConciergeLlmSectionProps> = ({ onNotify }) 
         <button
           type="submit"
           disabled={isSaving || isTesting}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition disabled:opacity-50 cursor-pointer"
+          className="elera-btn-primary"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{isSaving ? 'Đang lưu...' : 'Lưu & áp dụng cho toàn hệ thống'}</span>
         </button>
+      </div>
+      </div>
       </div>
     </form>
   )

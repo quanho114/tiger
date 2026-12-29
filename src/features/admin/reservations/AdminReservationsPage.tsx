@@ -1,8 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, type FC, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Calendar,
-  Clock,
   Users,
   Search,
   CheckCircle2,
@@ -28,7 +26,21 @@ import {
   type ReservationStatus,
 } from '@/features/reservations'
 import { getVietnamNow } from '@/shared/lib/validation'
+import { AdminBadge, AdminEmpty, AdminMoreFilters, AdminPageHeader, type AdminTone } from '../components/AdminCard'
 import { AdminLoading } from '../components/AdminLoading'
+
+const RESERVATION_STATUS: Record<ReservationStatus, { label: string; tone: AdminTone }> = {
+  pending: { label: 'Chờ duyệt', tone: 'warning' },
+  confirmed: { label: 'Đã xác nhận', tone: 'info' },
+  seated: { label: 'Đã vào bàn', tone: 'success' },
+  completed: { label: 'Hoàn tất', tone: 'neutral' },
+  rejected: { label: 'Từ chối', tone: 'danger' },
+  cancelled: { label: 'Đã hủy', tone: 'neutral' },
+  no_show: { label: 'Vắng mặt', tone: 'violet' },
+}
+
+const MAIN_STATUSES: (ReservationStatus | 'all')[] = ['all', 'pending', 'confirmed', 'seated']
+const OTHER_STATUSES: (ReservationStatus | 'all')[] = ['completed', 'no_show', 'cancelled', 'rejected']
 
 export const AdminReservationsPage: FC = () => {
   const { refreshKey, triggerRefresh } = useAdmin()
@@ -305,52 +317,9 @@ export const AdminReservationsPage: FC = () => {
     }
   }
 
-  const getStatusBadge = (status: ReservationStatus) => {
-    switch (status) {
-      case 'pending':
-        return (
-          <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            <Clock size={12} /> Chờ duyệt
-          </span>
-        )
-      case 'confirmed':
-        return (
-          <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            <CheckCircle2 size={12} /> Đã xác nhận
-          </span>
-        )
-      case 'seated':
-        return (
-          <span className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            <UserCheck size={12} /> Đã vào bàn
-          </span>
-        )
-      case 'completed':
-        return (
-          <span className="inline-flex items-center gap-1 bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            Hoàn tất
-          </span>
-        )
-      case 'rejected':
-        return (
-          <span className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            <XCircle size={12} /> Từ chối
-          </span>
-        )
-      case 'cancelled':
-        return (
-          <span className="inline-flex items-center gap-1 bg-white text-slate-500 border border-slate-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            Đã hủy
-          </span>
-        )
-      case 'no_show':
-        return (
-          <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-0.5 rounded-full font-medium text-xs">
-            <AlertCircle size={12} /> Vắng mặt
-          </span>
-        )
-    }
-  }
+  const getStatusBadge = (status: ReservationStatus) => (
+    <AdminBadge tone={RESERVATION_STATUS[status].tone}>{RESERVATION_STATUS[status].label}</AdminBadge>
+  )
 
   const formatVnDateTime = (isoString: string): string => {
     try {
@@ -367,105 +336,66 @@ export const AdminReservationsPage: FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2.5">
-          <Calendar className="text-amber-500" size={24} aria-hidden="true" />
-          <span>Quản lý Đặt bàn</span>
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">Lịch hẹn, khách đến và thông tin xếp bàn.</p>
-      </div>
+      <AdminPageHeader title="Quản lý Đặt bàn" description="Lịch hẹn, khách đến và thông tin xếp bàn." />
 
-      {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Date Selector */}
-          <div className="flex min-h-11 items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3">
-            <Calendar size={15} className="text-amber-500" />
-            <label htmlFor="resv-date" className="text-xs text-slate-500 font-medium">
-              Ngày:
-            </label>
+      <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="flex min-w-0 gap-2">
+            <label htmlFor="resv-date" className="sr-only">Ngày:</label>
             <input
               id="resv-date"
               type="date"
               value={date}
               onChange={(e) => handleDateChange(e.target.value)}
-              className="min-h-11 bg-transparent text-sm text-slate-800"
+              className="elera-input min-w-0 flex-1"
             />
-          </div>
-
-          {/* Quick Date Shortcuts */}
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => handleDateChange(getVietnamNow().isoDate)}
-              className="min-h-11 px-3 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-            >
+            <button type="button" onClick={() => handleDateChange(getVietnamNow().isoDate)} className="elera-btn-secondary shrink-0 !px-3">
               Hôm nay
             </button>
-            <button
-              onClick={() => {
-                handleDateChange(getVietnamNow(new Date(Date.now() + 86_400_000)).isoDate)
-              }}
-              className="min-h-11 px-3 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-            >
+            <button type="button" onClick={() => handleDateChange(getVietnamNow(new Date(Date.now() + 86_400_000)).isoDate)} className="elera-btn-secondary shrink-0 !px-3">
               Ngày mai
             </button>
           </div>
 
-          {/* Search Form */}
-          <form onSubmit={handleSearchSubmit} className="flex basis-full min-w-0 items-center gap-2 sm:basis-auto sm:flex-1">
+          <form onSubmit={handleSearchSubmit} className="flex min-w-0 gap-2">
             <div className="relative min-w-0 flex-1">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
+              <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(--muted)" />
               <input
                 type="text"
                 aria-label="Tìm mã đặt bàn, tên khách hoặc số điện thoại"
-                placeholder="Mã đặt bàn, tên khách hoặc SĐT"
+                placeholder="Mã đặt bàn, tên hoặc SĐT"
                 value={searchTerm}
                 onChange={(e) => setSearchDraft({ source: search, text: e.target.value })}
-                className="min-h-11 w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-sm text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                className="elera-input w-full !pl-9"
               />
             </div>
-            <button
-              type="submit"
-              className="min-h-11 min-w-11 px-3 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors"
-            >
-              Tìm
-            </button>
+            <button type="submit" className="elera-btn-secondary shrink-0">Tìm</button>
           </form>
         </div>
 
-        {/* Status Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 text-xs" role="group" aria-label="Lọc trạng thái đặt bàn">
-          {(
-            [
-              { id: 'all', label: 'Tất cả' },
-              { id: 'pending', label: 'Chờ duyệt' },
-              { id: 'confirmed', label: 'Đã xác nhận' },
-              { id: 'seated', label: 'Đã vào bàn' },
-              { id: 'completed', label: 'Hoàn tất' },
-              { id: 'no_show', label: 'Vắng mặt' },
-              { id: 'cancelled', label: 'Đã hủy' },
-              { id: 'rejected', label: 'Từ chối' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              aria-pressed={statusFilter === tab.id}
-              onClick={() => handleStatusFilterChange(tab.id)}
-              className={`min-h-11 px-3 rounded-lg whitespace-nowrap font-medium transition-all ${
-                statusFilter === tab.id
-                  ? 'bg-amber-500 text-stone-950 font-semibold shadow-xs'
-                  : 'bg-slate-50 text-slate-500 hover:text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              {tab.label}
+        <div className="admin-chip-row" role="group" aria-label="Lọc trạng thái đặt bàn">
+          {MAIN_STATUSES.map((key) => (
+            <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => handleStatusFilterChange(key)}
+              className={`elera-filter-chip ${statusFilter === key ? 'selected' : ''}`}>
+              {key === 'all' ? 'Tất cả' : RESERVATION_STATUS[key].label}
             </button>
           ))}
         </div>
+        <AdminMoreFilters active={OTHER_STATUSES.some((key) => key === statusFilter)}>
+          <div className="admin-chip-row" role="group" aria-label="Trạng thái khác">
+            {OTHER_STATUSES.map((key) => (
+              <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => handleStatusFilterChange(key)}
+                className={`elera-filter-chip ${statusFilter === key ? 'selected' : ''}`}>
+                {key === 'all' ? 'Tất cả' : RESERVATION_STATUS[key].label}
+              </button>
+            ))}
+          </div>
+        </AdminMoreFilters>
       </div>
 
       {/* Error Notice */}
       {error && (
-        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex flex-wrap items-center gap-2">
+        <div role="alert" className="p-4 bg-rose-50 rounded-xl text-[13px] text-rose-700 flex flex-wrap items-center gap-2">
           <AlertCircle size={15} className="shrink-0" />
           <span>{error}</span>
           <button type="button" onClick={triggerRefresh} className="elera-btn-secondary min-h-11">Thử lại</button>
@@ -475,31 +405,29 @@ export const AdminReservationsPage: FC = () => {
       {isLoading && reservations.length === 0 ? (
         <AdminLoading variant="block" label="Đang tải danh sách đặt bàn..." />
       ) : reservations.length === 0 ? (
-        !error && <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Không có đặt bàn nào phù hợp.</p>
+        !error && <div className="admin-panel"><AdminEmpty title="Không có đặt bàn nào phù hợp." hint="Thử chọn ngày hoặc trạng thái khác." /></div>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2" aria-label="Danh sách đặt bàn" aria-busy={isLoading}>
+        <ul className="admin-card-grid" aria-label="Danh sách đặt bàn" aria-busy={isLoading}>
           {reservations.map(resv => (
-            <li key={resv.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 break-words">
-                  <p className="text-sm font-semibold text-slate-900">{resv.customer_name}</p>
-                  <p className="mt-0.5 text-xs text-slate-600">{resv.customer_phone}</p>
-                </div>
+            <li key={resv.id} className="admin-card">
+              <div className="admin-card-top">
+                <span className="admin-card-code">{resv.code}</span>
                 {getStatusBadge(resv.status)}
               </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <Clock size={15} aria-hidden="true" />
-                  {!date && <time dateTime={resv.starts_at}>{new Date(resv.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} ·</time>}
-                  {formatVnDateTime(resv.starts_at)} – {formatVnDateTime(resv.ends_at)}
-                </span>
-                <span className="inline-flex items-center gap-1.5"><Users size={15} aria-hidden="true" /> {resv.guest_count} khách</span>
-                <span className="break-words">{resv.area_name_snapshot || 'Quán xếp bàn'}</span>
+              <div className="admin-card-main !mt-1.5">
+                <div>
+                  <p className="admin-card-title">{resv.customer_name}</p>
+                  <p className="admin-card-meta">{resv.guest_count} khách · {resv.area_name_snapshot || 'Quán xếp bàn'}</p>
+                  <p className="admin-card-meta !mt-0">{resv.customer_phone}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="admin-card-figure">{formatVnDateTime(resv.starts_at)}</p>
+                  {!date && <time className="admin-card-meta block" dateTime={resv.starts_at}>{new Date(resv.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</time>}
+                </div>
               </div>
-              {resv.contact_outcome && <p className="mt-2 line-clamp-2 break-words text-xs text-emerald-800">{resv.contact_outcome}</p>}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                <span className="break-all font-mono text-xs text-slate-600">{resv.code}</span>
-                <button type="button" aria-label={`Chi tiết ${resv.code}`} className="elera-btn-secondary min-h-11" onClick={() => openDetail(resv.id)}>
+              {resv.contact_outcome && <p className="admin-card-meta mt-2 line-clamp-2 !text-(--ink-secondary)">{resv.contact_outcome}</p>}
+              <div className="admin-card-actions">
+                <button type="button" aria-label={`Chi tiết ${resv.code}`} className="elera-btn-secondary" onClick={() => openDetail(resv.id)}>
                   Chi tiết
                 </button>
               </div>
@@ -517,26 +445,26 @@ export const AdminReservationsPage: FC = () => {
             <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-200">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="break-all text-lg font-bold text-slate-900 font-mono">
+                  <h3 className="break-all text-lg font-semibold text-slate-900 tabular-nums">
                     {selectedResv?.code || (detailActionError ? 'Chi tiết đặt bàn' : 'Đang tải...')}
                   </h3>
                   {selectedResv && getStatusBadge(selectedResv.status)}
                 </div>
-                {selectedResv && <p className="mt-1 text-xs text-slate-600">Nhận yêu cầu {new Date(selectedResv.created_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
+                {selectedResv && <p className="mt-1 text-[13px] text-slate-600">Nhận yêu cầu {new Date(selectedResv.created_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
               </div>
               <button
                 type="button"
                 onClick={closeDetail}
                 aria-label="Đóng chi tiết đặt bàn"
                 disabled={isSubmittingAction}
-                className="size-11 shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                className="elera-icon-btn shrink-0"
               >
                 <X size={16} />
               </button>
             </div>
 
             {detailActionError && (
-              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
                 <p>{detailActionError}</p>
                 {(!selectedResv || needsDetailReload) && <button type="button" className="elera-btn-secondary mt-2 min-h-11" onClick={() => setDetailRevision(value => value + 1)}>
                   Tải lại chi tiết
@@ -551,14 +479,14 @@ export const AdminReservationsPage: FC = () => {
             ) : selectedResv ? (
               <div className="space-y-6">
                 {detailActionSuccess && (
-                  <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800 flex items-center gap-2">
+                  <div role="status" className="p-3.5 bg-emerald-50 rounded-xl text-sm text-emerald-800 flex items-center gap-2">
                     <CheckCircle2 size={15} className="shrink-0" />
                     <span>{detailActionSuccess}</span>
                   </div>
                 )}
 
                 {/* Main Information Card */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-(--sunken) rounded-[10px] text-[13px]">
                   <div>
                     <span className="text-stone-500 block mb-0.5">Khách hàng</span>
                     <strong className="text-slate-900 text-sm font-semibold block">
@@ -567,12 +495,12 @@ export const AdminReservationsPage: FC = () => {
                     {sanitizePhoneHref(selectedResv.customer_phone) ? (
                       <a
                         href={sanitizePhoneHref(selectedResv.customer_phone)}
-                        className="text-amber-500 hover:underline font-mono"
+                        className="text-(--muted) inline-flex min-h-11 items-center hover:underline"
                       >
                         {selectedResv.customer_phone}
                       </a>
                     ) : (
-                      <span className="text-amber-500 font-mono">{selectedResv.customer_phone}</span>
+                      <span className="text-(--muted) tabular-nums">{selectedResv.customer_phone}</span>
                     )}
                   </div>
 
@@ -581,7 +509,7 @@ export const AdminReservationsPage: FC = () => {
                     <strong className="text-slate-900 font-semibold block">
                       {formatVnDateTime(selectedResv.starts_at)}
                     </strong>
-                    <span className="text-slate-500 text-[11px]">
+                    <span className="text-slate-500 text-[13px]">
                       {new Date(selectedResv.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                     </span>
                   </div>
@@ -589,7 +517,7 @@ export const AdminReservationsPage: FC = () => {
                   <div>
                     <span className="text-stone-500 block mb-0.5">Số lượng khách</span>
                     <strong className="text-slate-900 text-sm font-semibold flex items-center gap-1">
-                      <Users size={13} className="text-amber-500" />
+                      <Users size={13} className="text-(--muted)" />
                       {selectedResv.guest_count} người
                     </strong>
                   </div>
@@ -604,15 +532,15 @@ export const AdminReservationsPage: FC = () => {
 
                 {/* Customer Request Note */}
                 {selectedResv.note && (
-                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+                  <div className="p-3.5 bg-(--sunken) rounded-[10px] text-[13px] space-y-1">
                     <span className="font-semibold text-slate-500">Ghi chú từ khách:</span>
                     <p className="text-slate-700">{selectedResv.note}</p>
                   </div>
                 )}
 
                 {/* State Transition Actions */}
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                  <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                <div className="p-4 bg-(--sunken) rounded-[10px] space-y-3">
+                  <h4 className="text-[15px] font-semibold text-(--ink)">
                     Thao tác chuyển trạng thái
                   </h4>
 
@@ -622,7 +550,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => handleTransition('confirmed')}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="elera-btn-primary"
                       >
                         <CheckCircle2 size={14} />
                         <span>Xác nhận đặt bàn</span>
@@ -632,7 +560,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => setShowRejectInput(!showRejectInput)}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="elera-btn-danger-soft"
                       >
                         <XCircle size={14} />
                         <span>Từ chối</span>
@@ -642,7 +570,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => setConfirmTransition({ status: 'cancelled', reason: 'Quán hủy theo yêu cầu' })}
-                        className="min-h-11 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
+                        className="elera-btn-secondary"
                       >
                         Hủy bàn
                       </button>
@@ -658,13 +586,13 @@ export const AdminReservationsPage: FC = () => {
                         placeholder="Nhập lý do từ chối (hết bàn, sự cố...)"
                         value={rejectionReason}
                         onChange={(e) => setRejectionReason(e.target.value)}
-                        className="min-h-11 min-w-0 bg-white border border-rose-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none"
+                        className="elera-input"
                       />
                       <button
                         type="button"
                         disabled={actionsDisabled || !rejectionReason.trim()}
                         onClick={() => handleTransition('rejected', rejectionReason.trim())}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                        className="elera-btn-danger"
                       >
                         Xác nhận từ chối
                       </button>
@@ -677,7 +605,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => handleTransition('seated')}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <UserCheck size={14} />
                         <span>Khách đã đến (Vào bàn)</span>
@@ -687,7 +615,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => setConfirmTransition({ status: 'no_show', reason: 'Quá giờ ân hạn không đến' })}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-purple-900/60 hover:bg-purple-800/80 text-purple-200 font-semibold text-xs border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-purple-900/60 hover:bg-purple-800/80 text-purple-200 font-semibold text-[13px] border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <AlertCircle size={14} />
                         <span>Báo vắng mặt</span>
@@ -697,7 +625,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => setConfirmTransition({ status: 'cancelled', reason: 'Khách báo hủy bàn' })}
-                        className="min-h-11 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
+                        className="elera-btn-secondary"
                       >
                         Hủy bàn
                       </button>
@@ -710,7 +638,7 @@ export const AdminReservationsPage: FC = () => {
                         type="button"
                         disabled={actionsDisabled}
                         onClick={() => handleTransition('completed')}
-                        className="min-h-11 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-11 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-[13px] transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 size={14} />
                         <span>Hoàn tất bữa ăn</span>
@@ -719,7 +647,7 @@ export const AdminReservationsPage: FC = () => {
                   )}
 
                   {confirmTransition && (
-                    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                    <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm">
                       <p>{confirmTransition.status === 'cancelled' ? 'Xác nhận hủy lượt đặt bàn này?' : 'Xác nhận khách không đến?'}</p>
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="elera-btn-primary min-h-11" disabled={actionsDisabled} onClick={() => void handleTransition(confirmTransition.status, confirmTransition.reason)}>
@@ -731,7 +659,7 @@ export const AdminReservationsPage: FC = () => {
                   )}
 
                   {['completed', 'rejected', 'cancelled', 'no_show'].includes(selectedResv.status) && (
-                    <p className="text-xs text-stone-500 italic">
+                    <p className="text-[13px] text-stone-500 italic">
                       Đặt bàn này đã ở trạng thái kết thúc ({getStatusLabel(selectedResv.status)}), không thể chuyển tiếp.
                     </p>
                   )}
@@ -740,15 +668,15 @@ export const AdminReservationsPage: FC = () => {
                 {/* Contact Outcome Tracker */}
                 <form
                   onSubmit={handleSaveContact}
-                  className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5"
+                  className="p-4 bg-(--sunken) rounded-[10px] space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1">
-                    <label htmlFor="reservation-contact" className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                      <PhoneCall size={13} className="text-amber-500" />
+                    <label htmlFor="reservation-contact" className="text-[13px] font-semibold text-slate-600 flex items-center gap-1.5">
+                      <PhoneCall size={13} className="text-(--muted)" />
                       <span>Ghi nhận liên hệ khách hàng</span>
                     </label>
                     {selectedResv.contacted_at && (
-                      <span className="text-[11px] text-stone-500">
+                      <span className="text-[13px] text-stone-500">
                         Lần gọi gần nhất: {new Date(selectedResv.contacted_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                       </span>
                     )}
@@ -762,12 +690,12 @@ export const AdminReservationsPage: FC = () => {
                       placeholder="Ví dụ: Đã gọi xác nhận 6 người lớn, chuẩn bị hoa..."
                       value={contactOutcomeInput}
                       onChange={(e) => setContactOutcomeInput(e.target.value)}
-                      className="min-h-11 min-w-0 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                      className="elera-input"
                     />
                     <button
                       type="submit"
                       disabled={actionsDisabled || !contactOutcomeInput.trim()}
-                      className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                      className="elera-btn-secondary"
                     >
                       Lưu liên hệ
                     </button>
@@ -777,10 +705,10 @@ export const AdminReservationsPage: FC = () => {
                 {/* Internal Note */}
                 <form
                   onSubmit={handleSaveNote}
-                  className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5"
+                  className="p-4 bg-(--sunken) rounded-[10px] space-y-2.5"
                 >
-                  <label htmlFor="reservation-note" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Edit3 size={13} className="text-amber-500" />
+                  <label htmlFor="reservation-note" className="text-[13px] font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Edit3 size={13} className="text-(--muted)" />
                     <span>Ghi chú nội bộ</span>
                   </label>
 
@@ -792,12 +720,12 @@ export const AdminReservationsPage: FC = () => {
                       placeholder="Ví dụ: Xếp bàn số 4 khu sảnh trệt gần hồ cá..."
                       value={internalNoteInput}
                       onChange={(e) => setInternalNoteInput(e.target.value)}
-                      className="min-h-11 min-w-0 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500/50"
+                      className="elera-input"
                     />
                     <button
                       type="submit"
                       disabled={actionsDisabled}
-                      className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                      className="elera-btn-secondary"
                     >
                       Lưu ghi chú
                     </button>

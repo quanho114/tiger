@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, type FC } from 'react'
-import { CreditCard, Download, FileText, Search } from 'lucide-react'
+import { Download, Search } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
 import { useAdmin } from '../layout/AdminContext'
 import { ReceiptModal } from '../components/ReceiptModal'
+import { AdminEmpty, AdminMoreFilters, AdminPageHeader } from '../components/AdminCard'
 import { AdminLoading } from '../components/AdminLoading'
 import type { AdminInvoiceItem } from '../types'
 import { downloadCsv } from '../utils/downloadCsv'
@@ -78,22 +79,18 @@ export const AdminInvoicesPage: FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Hóa đơn</h1>
-          <p className="mt-1 text-sm text-slate-600">Tra cứu và in lại phiếu thanh toán.</p>
-        </div>
+      <AdminPageHeader title="Hóa đơn" description="Tra cứu và in lại phiếu thanh toán.">
         <button type="button" className="elera-btn-secondary min-h-11" disabled={loadedRange !== dateRange || Boolean(error) || filteredInvoices.length === 0}
           onClick={() => downloadCsv('hoa-don.csv', [['Mã đơn', 'Thanh toán lúc', 'Phương thức', 'Tổng tiền'], ...filteredInvoices.map(invoice => [invoice.code, invoice.paid_at, paymentLabels[invoice.payment_method] || invoice.payment_method, invoice.total_vnd])])}>
           <Download size={17} aria-hidden="true" /> Xuất CSV
         </button>
-      </div>
+      </AdminPageHeader>
 
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-        <div role="group" aria-label="Khoảng thời gian hóa đơn" className="grid grid-cols-3 gap-2 sm:max-w-sm">
+      <div className="space-y-3">
+        <div role="group" aria-label="Khoảng thời gian hóa đơn" className="elera-scope-tabs sm:max-w-sm">
           {dateRanges.map(([value, label]) => (
             <button key={value} type="button" aria-pressed={dateRange === value}
-              onClick={() => setDateRange(value)} className={`${dateRange === value ? 'elera-btn-primary' : 'elera-btn-secondary'} min-h-11`}>
+              onClick={() => setDateRange(value)} className={`elera-pill-scope ${dateRange === value ? 'selected' : ''}`}>
               {label}
             </button>
           ))}
@@ -103,6 +100,7 @@ export const AdminInvoicesPage: FC = () => {
           <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input type="search" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Mã đơn, bàn, tên khách hoặc SĐT" className="elera-input min-h-11 w-full !pl-9" />
         </label>
+        <AdminMoreFilters active={orderTypeFilter !== 'all' || paymentFilter !== 'all'}>
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0 text-sm font-medium text-slate-700">
             <label htmlFor="invoice-order-type">Hình thức</label>
@@ -119,38 +117,26 @@ export const AdminInvoicesPage: FC = () => {
             </select>
           </div>
         </div>
+        </AdminMoreFilters>
       </div>
 
-      {error ? <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+      {error ? <div role="alert" className="space-y-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-800">
         <p>{error}</p><button type="button" className="elera-btn-secondary min-h-11" onClick={triggerRefresh}>Thử lại</button>
       </div> : loadedRange !== dateRange ? <AdminLoading variant="block" label="Đang tải hóa đơn..." /> : <>
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Tổng hóa đơn theo bộ lọc">
-          {totals.map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
-            <dt className="text-xs text-slate-600">{label}</dt>
-            <dd className="mt-1 break-words text-lg font-bold tabular-nums text-slate-900">{value}</dd>
+        <dl className="admin-metrics [--metric-columns:2] lg:[--metric-columns:4]" aria-label="Tổng hóa đơn theo bộ lọc">
+          {totals.map(([label, value]) => <div key={label}>
+            <dt className="admin-metric-label">{label}</dt>
+            <dd className="admin-metric-value">{value}</dd>
           </div>)}
         </dl>
-        {filteredInvoices.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">
-          <FileText size={24} aria-hidden="true" className="mx-auto mb-2" />
-          <p className="text-sm">Không có hóa đơn phù hợp.</p>
-        </div> : <ul className="grid gap-3 sm:grid-cols-2" aria-label="Danh sách hóa đơn" aria-busy={isLoading}>
+        {filteredInvoices.length === 0 ? <div className="admin-panel"><AdminEmpty title="Không có hóa đơn phù hợp." hint="Thử đổi khoảng thời gian hoặc bộ lọc." /></div> : <ul className="admin-panel admin-rows" aria-label="Danh sách hóa đơn" aria-busy={isLoading}>
           {filteredInvoices.map(invoice => (
-            <li key={invoice.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="break-all text-sm font-semibold text-slate-900">{invoice.code}</p>
-                  <p className="mt-1 text-xs text-slate-600">{paidAtFormatter.format(new Date(invoice.paid_at))}</p>
-                </div>
-                <p className="text-base font-bold tabular-nums text-slate-900">{money(invoice.total_vnd)}</p>
+            <li key={invoice.id} className="admin-row">
+              <div className="admin-row-main">
+                <p className="admin-row-title">{invoice.customer_name || invoice.table_name || 'Khách lẻ'} · {money(invoice.total_vnd)}</p>
+                <p className="admin-row-meta">{invoice.code} · {paidAtFormatter.format(new Date(invoice.paid_at))} · {paymentLabels[invoice.payment_method] || 'Chưa ghi nhận'}</p>
               </div>
-              <p className="mt-3 break-words text-sm text-slate-800">{invoice.customer_name || invoice.table_name || 'Khách lẻ'}</p>
-              {invoice.customer_phone && <p className="mt-0.5 text-xs text-slate-600">{invoice.customer_phone}</p>}
-              <p className="mt-1 break-words text-xs text-slate-600">{orderLabels[invoice.order_type]}{invoice.customer_name && invoice.table_name ? ` · ${invoice.table_name}` : ''} · {invoice.items.reduce((sum, item) => sum + item.quantity, 0)} món</p>
-              {invoice.cashier_name && <p className="mt-1 break-words text-xs text-slate-600">Thu ngân {invoice.cashier_name}</p>}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-700"><CreditCard size={15} aria-hidden="true" /> {paymentLabels[invoice.payment_method] || 'Chưa ghi nhận'}</span>
-                <button type="button" aria-label={`Xem hóa đơn ${invoice.code}`} className="elera-btn-secondary min-h-11" onClick={() => setSelectedInvoice(invoice)}>Xem hóa đơn</button>
-              </div>
+              <button type="button" aria-label={`Xem hóa đơn ${invoice.code}`} className="elera-btn-secondary" onClick={() => setSelectedInvoice(invoice)}>Xem</button>
             </li>
           ))}
         </ul>}

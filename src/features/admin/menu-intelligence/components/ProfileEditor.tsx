@@ -23,13 +23,11 @@ interface Props {
   notify: (text: string, type: 'success' | 'error') => void
 }
 
-const inputClass =
-  'min-h-11 w-full rounded-lg border border-[#e2e3e3] bg-white px-3 py-2 text-base text-[#171a17] outline-none focus:border-[#2b2e2c] sm:text-sm'
-const labelClass = 'block text-xs font-semibold text-[#5c5e5c] mb-1'
-const sectionClass = 'rounded-xl border border-[#e2e3e3] bg-white p-4'
-const sectionTitleClass = 'text-sm font-bold text-[#171a17] mb-3'
-const buttonPrimary =
-  'min-h-11 rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-50'
+const inputClass = 'elera-input w-full'
+const labelClass = 'elera-label'
+const sectionClass = 'admin-card'
+const sectionTitleClass = 'mb-3 text-[17px] leading-6 font-semibold'
+const buttonPrimary = 'elera-btn-primary self-start'
 
 function servingFields(item: ProfileDetailItem) {
   return {
@@ -253,11 +251,8 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
               type="button"
               aria-pressed={taste.tags.includes(tag)}
               onClick={() => toggleTag(tag)}
-              className={`min-h-11 rounded-full px-3 py-1 text-xs font-semibold border ${
-                taste.tags.includes(tag)
-                  ? 'bg-[#2b2e2c] text-white border-[#2b2e2c]'
-                  : 'bg-white text-[#5c5e5c] border-[#e2e3e3]'
-              }`}
+              className={`elera-filter-chip ${taste.tags.includes(tag)
+                  ? 'selected' : ''}`}
             >
               {tag}
             </button>
@@ -291,7 +286,7 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
             </select>
             <button
               type="button"
-              className="min-h-11 rounded-lg border border-[#e2e3e3] px-3 text-sm font-semibold"
+              className="elera-btn-secondary shrink-0"
               disabled={!taste.pairingId || pairingIds.includes(taste.pairingId)}
               onClick={() => {
                 if (taste.pairingId) setPairingIds([...pairingIds, taste.pairingId])
@@ -326,11 +321,11 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
       <div className={sectionClass}>
         <h3 className={sectionTitleClass}>
           Dị ứng {item.allergens.verified ? (
-            <span className="ml-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
+            <span className="ml-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
               ĐÃ XÁC MINH
             </span>
           ) : (
-            <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+            <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
               CHƯA XÁC MINH
             </span>
           )}
@@ -341,7 +336,7 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
               <span className="text-sm">{label}</span>
               <select
                 aria-label={`Dị ứng ${label}`}
-                className="min-h-11 w-40 max-w-[60%] rounded-lg border border-[#e2e3e3] bg-white px-2 py-1.5 text-base sm:text-sm"
+                className="elera-select w-44 max-w-[60%]"
                 value={allergens[value] ?? 'unknown'}
                 onChange={(e) =>
                   setAllergens({ ...allergens, [value]: e.target.value as AllergenStatus })
@@ -369,8 +364,8 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
         <button type="button" className={`${buttonPrimary} mt-3`} disabled={isSaving} onClick={() => void saveSection('allergen')}>
           Lưu dị ứng
         </button>
-        <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm font-bold text-amber-900">Xác minh bởi bếp (riêng biệt)</p>
+        <div className="mt-4 rounded-[10px] bg-amber-50 p-3.5">
+          <p className="text-sm font-semibold text-amber-900">Xác minh bởi bếp (riêng biệt)</p>
           <p className="mt-1 text-xs text-amber-800">
             Bắt buộc có ghi chú kiểm nghiệm. Lưu dị ứng thông thường không bao giờ tự xác minh.
           </p>
@@ -384,7 +379,7 @@ export function ProfileEditor({ dishes, detail, appliedDraft, onSaved, notify }:
           />
           <button
             type="button"
-            className="mt-2 min-h-11 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+            className="elera-btn-primary mt-2"
             disabled={isSaving}
             onClick={() => void verify()}
           >

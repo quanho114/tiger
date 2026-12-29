@@ -232,7 +232,7 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
           role: 'authenticated',
         },
       }
-      window.localStorage.setItem('tiger345_auth_token', JSON.stringify(mockSession))
+      window.localStorage.setItem('tiger345_admin_auth_token', JSON.stringify(mockSession))
     })
 
     // Mock Supabase Auth / User call and Admin Profile query
@@ -333,7 +333,7 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.locator('[data-testid="cart-drawer"]')).toHaveCount(0)
   })
 
-  test('Admin Dashboard renders metrics and filters actionable orders', async ({
+  test('Admin Dashboard renders metrics and the orders that need work', async ({
     page,
   }) => {
     await page.goto('/admin')
@@ -344,12 +344,9 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByText('Bàn đang phục vụ')).toBeVisible()
     await expect(page.getByText('DIN-260919-001')).toBeVisible()
     await expect(page.getByText('Bàn 01 - Sân Vườn')).toBeVisible()
-    await page.getByRole('button', { name: 'Giao hàng', exact: true }).click()
-    await expect(page.getByText('DEL-260919-002')).toBeVisible()
-    await expect(page.getByText('DIN-260919-001')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Tại bàn', exact: true }).click()
-    await expect(page.getByText('DIN-260919-001')).toBeVisible()
-    await expect(page.getByText('DEL-260919-002')).toHaveCount(0)
+    const queue = page.getByRole('list', { name: 'Đơn cần xử lý' })
+    await expect(queue.getByRole('listitem').filter({ hasText: 'DIN-260919-001' }).getByRole('button', { name: 'Nhận đơn' })).toBeEnabled()
+    await expect(queue.getByRole('listitem').filter({ hasText: 'DEL-260919-002' }).getByRole('button', { name: 'Chuyển bếp' })).toBeEnabled()
   })
 
   test('Admin Orders Queue displays orders, filters by type/status, and opens Order Detail Modal', async ({
@@ -361,15 +358,18 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByText('DIN-260919-001')).toBeVisible()
     await expect(page.getByText('DEL-260919-002')).toBeVisible()
 
+    const status = page.getByRole('group', { name: 'Trạng thái đơn' })
+    await expect(status.getByRole('button', { name: 'Cần làm' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByText('Lọc thêm', { exact: true }).click()
     const channel = page.getByRole('group', { name: 'Kênh bán' })
     await channel.getByRole('button', { name: 'Giao hàng' }).click()
     await expect(channel.getByRole('button', { name: 'Giao hàng' })).toHaveAttribute('aria-pressed', 'true')
     await expect(page).toHaveURL(/type=delivery/)
-    const status = page.getByRole('group', { name: 'Trạng thái đơn' })
-    await status.getByRole('button', { name: 'Từ chối', exact: true }).click()
+    await page.getByRole('group', { name: 'Trạng thái khác' }).getByRole('button', { name: 'Từ chối', exact: true }).click()
     await expect(page).toHaveURL(/status=rejected/)
-    await status.getByRole('button', { name: 'Tất cả' }).click()
     await channel.getByRole('button', { name: 'Tất cả' }).click()
+    await status.getByRole('button', { name: 'Cần làm' }).click()
+    await expect(page).toHaveURL('/admin/orders')
 
     // Click "Chi tiết" or row to open Order Detail modal
     await page.getByRole('button', { name: 'Chi tiết', exact: true }).first().click()
@@ -543,12 +543,12 @@ test.describe('Tiger 345 Admin Queue, Tables, & Operations E2E (Task T08, Invari
     await expect(page.getByText('Bàn 01')).toBeVisible()
     await expect(page.getByRole('article', { name: 'Bàn 01', exact: true }).getByText('Có khách', { exact: true })).toBeVisible()
 
-    // Table 1 has unpaid orders -> Close button is disabled with warning
-    const closeBtn = page.getByRole('button', { name: /còn đơn nợ/i })
-    await expect(closeBtn).toBeVisible()
-    await expect(closeBtn).toBeDisabled()
+    // An unpaid table offers payment only; closing happens after settlement, inside the visit dialog.
+    await expect(page.getByText(/Chưa trả/)).toBeVisible()
+    await expect(page.getByRole('button', { name: /Đóng/ })).toHaveCount(0)
 
     // Click QR button to view generated QR capability link
+    await page.getByRole('button', { name: 'Tùy chọn Bàn 01' }).click()
     await page.getByRole('button', { name: 'Xem mã QR', exact: true }).click()
     const qr = page.getByRole('dialog', { name: 'Mã QR / Liên kết gọi món (Bàn 01)' })
     await expect(qr.getByText(/valid-hmac-qr-token-demo/)).toBeVisible()

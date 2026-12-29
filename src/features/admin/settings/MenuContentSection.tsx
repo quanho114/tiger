@@ -1,3 +1,4 @@
+import { Utensils, X } from 'lucide-react'
 import { useState, type FC, type ChangeEvent, type FormEvent } from 'react'
 import { Dialog } from '@/shared/ui/Dialog'
 import { adminApi } from '@/shared/lib/api/client'
@@ -327,7 +328,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
         available: nextAvailable,
         expected_version: item.version,
       })
-      onNotify(`Món "${item.name}" đã chuyển sang ${nextAvailable ? 'Còn món' : 'Hết món'}.`, 'success')
+      onNotify(`Món "${item.name}" đã chuyển sang ${nextAvailable ? '● Còn món' : '○ Hết món'}.`, 'success')
       await onReload()
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Lỗi cập nhật trạng thái món', 'error')
@@ -368,13 +369,13 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
   return (
     <div className="space-y-6">
       {/* Category Management Block */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div className="admin-panel admin-settings-panel">
+        <div className="admin-panel-head">
           <div>
-            <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <span>📂 Danh Mục Món Ăn</span>
+            <h2>
+              Danh Mục Món Ăn
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p>
               Phân loại thực đơn và thứ tự hiển thị trên giao diện khách
             </p>
           </div>
@@ -384,62 +385,43 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
               setFormError(null)
               setIsCreateCategoryOpen(true)
             }}
-            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl transition self-start sm:self-auto"
+            className="elera-btn-primary self-start sm:self-auto"
           >
             + Thêm Danh Mục
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="admin-rows">
           {categories.map((cat) => (
-            <div
-              key={cat.id}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition ${
-                cat.active
-                  ? 'bg-white border-slate-200 text-slate-700'
-                  : 'bg-slate-50 border-slate-200 text-stone-500'
-              }`}
-            >
-              <span className="font-semibold">{cat.name}</span>
-              <span className="text-[10px] font-mono text-amber-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                #{cat.sort_order}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleStartEditCategory(cat)}
-                className="text-slate-400 hover:text-slate-600 p-0.5 ml-1"
-                title="Chỉnh sửa"
-              >
-                ✏️
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteCategory(cat)}
-                className="text-stone-500 hover:text-rose-600 p-0.5"
-                title="Xóa/Lưu trữ"
-              >
-                ✕
-              </button>
+            <div key={cat.id} className="admin-row !py-2">
+              <div className="admin-row-main">
+                <p className="admin-row-title">{cat.name}</p>
+                <p className="admin-row-meta">Thứ tự {cat.sort_order}{cat.active ? '' : ' · Đang ẩn'}</p>
+              </div>
+              <div className="-mr-2.5 flex">
+                <button type="button" onClick={() => handleStartEditCategory(cat)} className="elera-btn-quiet" title="Chỉnh sửa" aria-label={`Chỉnh sửa danh mục ${cat.name}`}>Sửa</button>
+                <button type="button" onClick={() => handleDeleteCategory(cat)} className="elera-btn-quiet !text-(--danger)" title="Xóa/Lưu trữ" aria-label={`Xóa danh mục ${cat.name}`}>Xóa</button>
+              </div>
             </div>
           ))}
         </div>
       </div>
 
       {/* Menu Items Management Block */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div className="admin-panel admin-settings-panel">
+        <div className="admin-panel-head">
           <div>
-            <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <span>🍲 Quản Lý Danh Sách Món Ăn</span>
+            <h2>
+              Quản Lý Danh Sách Món Ăn
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p>
               Cập nhật giá, hình ảnh, chế độ phục vụ và tình trạng còn/hết món
             </p>
           </div>
           <button
             type="button"
             onClick={handleOpenCreateItem}
-            className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl shadow-xs transition self-start sm:self-auto flex items-center gap-1.5"
+            className="elera-btn-primary self-start sm:self-auto"
           >
             <span>+ Thêm Món Mới</span>
           </button>
@@ -449,16 +431,16 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             type="text"
-            placeholder="🔍 Tìm kiếm theo tên hoặc mô tả món..."
+            placeholder="Tìm kiếm theo tên hoặc mô tả món..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-stone-500 focus:outline-none focus:border-amber-500"
+            className="elera-input w-full"
           />
 
           <select
             value={selectedCategoryFilter}
             onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+            className="elera-input w-full"
           >
             <option value="ALL">-- Tất cả danh mục ({categories.length}) --</option>
             {categories.map((c) => (
@@ -468,31 +450,28 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
             ))}
           </select>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+          <div className="elera-scope-tabs" role="group" aria-label="Lọc tình trạng món">
             <button
               type="button"
               onClick={() => setAvailabilityFilter('ALL')}
-              className={`flex-1 py-1 rounded-lg font-medium transition ${
-                availabilityFilter === 'ALL' ? 'bg-amber-500 text-white font-bold' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              aria-pressed={availabilityFilter === 'ALL'}
+              className={`elera-pill-scope ${availabilityFilter === 'ALL' ? 'selected' : ''}`}
             >
               Tất cả
             </button>
             <button
               type="button"
               onClick={() => setAvailabilityFilter('AVAILABLE')}
-              className={`flex-1 py-1 rounded-lg font-medium transition ${
-                availabilityFilter === 'AVAILABLE' ? 'bg-emerald-500 text-white font-bold' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              aria-pressed={availabilityFilter === 'AVAILABLE'}
+              className={`elera-pill-scope ${availabilityFilter === 'AVAILABLE' ? 'selected' : ''}`}
             >
               Còn món
             </button>
             <button
               type="button"
               onClick={() => setAvailabilityFilter('UNAVAILABLE')}
-              className={`flex-1 py-1 rounded-lg font-medium transition ${
-                availabilityFilter === 'UNAVAILABLE' ? 'bg-rose-500 text-white font-bold' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              aria-pressed={availabilityFilter === 'UNAVAILABLE'}
+              className={`elera-pill-scope ${availabilityFilter === 'UNAVAILABLE' ? 'selected' : ''}`}
             >
               Hết món
             </button>
@@ -501,10 +480,10 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
 
         {/* Menu Items Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="text-slate-500 bg-slate-50 border-b border-slate-200 uppercase font-semibold">
+          <table className="w-full min-w-[920px] text-left text-[13px]">
+            <thead className="text-slate-500 bg-slate-50 border-b border-slate-200">
               <tr>
-                <th className="py-3 px-3">Món ăn</th>
+                <th className="w-72 py-3 px-3">Món ăn</th>
                 <th className="py-3 px-3">Danh mục</th>
                 <th className="py-3 px-3">Đơn giá</th>
                 <th className="py-3 px-3">Phục vụ</th>
@@ -527,57 +506,49 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                         />
                       ) : (
                         <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-lg shrink-0">
-                          🍲
+                          <Utensils size={18} aria-hidden="true" />
                         </div>
                       )}
                       <div>
                         <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-slate-900">{item.name}</span>
+                          <span className="font-semibold text-slate-900">{item.name}</span>
                           {item.is_signature && (
-                            <span className="text-[10px] bg-amber-500/20 text-amber-600 border border-amber-500/40 px-1 rounded">
-                              Đặc sản
-                            </span>
+                            <span className="admin-badge plain info">Đặc sản</span>
                           )}
                           {item.is_bestseller && (
-                            <span className="text-[10px] bg-red-500/20 text-red-300 border border-red-500/40 px-1 rounded">
-                              Bán chạy
-                            </span>
+                            <span className="admin-badge plain info">Bán chạy</span>
                           )}
                         </div>
                         {item.description && (
-                          <p className="text-[11px] text-slate-500 line-clamp-1 max-w-xs">{item.description}</p>
+                          <p className="text-xs text-slate-500 line-clamp-1 max-w-xs">{item.description}</p>
                         )}
                         {item.serving_size && (
-                          <span className="text-[10px] text-stone-500 font-mono">Khẩu phần: {item.serving_size}</span>
+                          <span className="text-xs text-stone-500 tabular-nums">Khẩu phần: {item.serving_size}</span>
                         )}
                       </div>
                     </div>
                   </td>
                   <td className="py-3 px-3 text-slate-500">{item.category_name || 'Chung'}</td>
-                  <td className="py-3 px-3 font-mono font-bold text-amber-600 whitespace-nowrap">
+                  <td className="py-3 px-3 tabular-nums font-semibold text-(--ink) whitespace-nowrap">
                     {item.price_vnd.toLocaleString('vi-VN')}đ
                   </td>
                   <td className="py-3 px-3 whitespace-nowrap space-y-0.5">
-                    <div className={item.allow_dine_in ? 'text-emerald-400' : 'text-stone-600'}>
-                      {item.allow_dine_in ? '✓ Tại bàn' : '✕ Không tại bàn'}
+                    <div className={item.allow_dine_in ? 'text-(--ink)' : 'text-(--muted)'}>
+                      {item.allow_dine_in ? 'Tại bàn' : 'Không tại bàn'}
                     </div>
-                    <div className={item.allow_delivery ? 'text-emerald-400' : 'text-stone-600'}>
-                      {item.allow_delivery ? '✓ Giao hàng' : '✕ Không giao'}
+                    <div className={item.allow_delivery ? 'text-(--ink)' : 'text-(--muted)'}>
+                      {item.allow_delivery ? 'Giao hàng' : 'Không giao'}
                     </div>
                   </td>
-                  <td className="py-3 px-3 text-[11px] text-slate-500">
-                    {item.spice_level ? `🌶️ Cay cấp ${item.spice_level}` : 'Không cay'}
+                  <td className="py-3 px-3 text-xs text-slate-500">
+                    {item.spice_level ? `Cay cấp ${item.spice_level}` : 'Không cay'}
                   </td>
                   <td className="py-3 px-3 text-center">
                     <button
                       type="button"
                       onClick={() => handleToggleItemPublished(item)}
                       disabled={updatingItemId === item.id}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
-                        item.published
-                          ? 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                          : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
-                      }`}
+                      className={`admin-badge ${item.published ? '' : 'warning'}`}
                     >
                       {item.published ? 'Hiện' : 'Ẩn'}
                     </button>
@@ -587,11 +558,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                       type="button"
                       onClick={() => handleToggleItemAvailability(item)}
                       disabled={updatingItemId === item.id}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                        item.available
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                          : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                      }`}
+                      className={`admin-badge plain ${item.available ? 'success' : 'danger'}`}
                     >
                       {item.available ? '● Còn món' : '○ Hết món'}
                     </button>
@@ -600,7 +567,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenEditItem(item)}
-                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition"
+                      className="elera-btn-secondary"
                     >
                       Sửa
                     </button>
@@ -617,7 +584,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
         <Dialog isOpen onClose={closeCategory} title={editingCategory ? `Sửa Danh Mục: ${editingCategory.name}` : 'Thêm Danh Mục Mới'}
           className="admin-settings-dialog max-w-md" closeOnOverlayClick={false}>
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-semibold text-slate-900">
               {editingCategory ? `Sửa Danh Mục: ${editingCategory.name}` : 'Thêm Danh Mục Mới'}
             </h3>
             <button
@@ -626,14 +593,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
               onClick={closeCategory}
               disabled={isSubmittingCat}
               className="text-slate-400 hover:text-slate-600"
-            >
-              ✕
-            </button>
+            ><X className="size-4" aria-hidden="true" /></button>
           </div>
 
           <form onSubmit={editingCategory ? handleUpdateCategory : handleCreateCategory} className="space-y-4">
             <div>
-              <label htmlFor="settings-category-name" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="settings-category-name" className="elera-label">
                 Tên danh mục <span className="text-amber-600">*</span>
               </label>
               <input
@@ -645,12 +610,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                 onChange={(e) =>
                   editingCategory ? setEditCatName(e.target.value) : setNewCatName(e.target.value)
                 }
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div>
-              <label htmlFor="settings-category-order" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="settings-category-order" className="elera-label">
                 Thứ tự sắp xếp (Số nhỏ xếp trước)
               </label>
               <input
@@ -662,7 +627,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                     ? setEditCatSortOrder(Number(e.target.value))
                     : setNewCatSortOrder(Number(e.target.value))
                 }
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500 font-mono"
+                className="elera-input w-full"
               />
             </div>
 
@@ -676,7 +641,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                     ? setEditCatActive(e.target.checked)
                     : setNewCatActive(e.target.checked)
                 }
-                className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
+                className="rounded border-slate-300 bg-white text-(--muted) focus:ring-amber-500"
               />
               <label htmlFor="catActiveCheckbox" className="text-xs text-slate-600">
                 Đang hoạt động (hiển thị trên thực đơn khách)
@@ -689,14 +654,14 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                 type="button"
                 onClick={closeCategory}
                 disabled={isSubmittingCat}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+                className="elera-btn-secondary"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingCat}
-                className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+                className="elera-btn-primary"
               >
                 {isSubmittingCat && (
                   <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -713,7 +678,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
         <Dialog isOpen onClose={closeItem} title={editingItem ? `Chỉnh sửa Món: ${editingItem.name}` : 'Thêm Món Mới Vào Thực Đơn'}
           className="admin-settings-dialog md:max-w-2xl" closeOnOverlayClick={false}>
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-semibold text-slate-900">
               {editingItem ? `Chỉnh sửa Món: ${editingItem.name}` : 'Thêm Món Mới Vào Thực Đơn'}
             </h3>
             <button
@@ -722,15 +687,13 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
               onClick={closeItem}
               disabled={isSubmittingItem || isUploadingImage}
               className="text-slate-400 hover:text-slate-600"
-            >
-              ✕
-            </button>
+            ><X className="size-4" aria-hidden="true" /></button>
           </div>
 
           <form onSubmit={handleSaveItem} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="settings-dish-category" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-category" className="elera-label">
                   Danh mục <span className="text-amber-600">*</span>
                 </label>
                 <select
@@ -738,7 +701,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   required
                   value={itemCategoryId}
                   onChange={(e) => setItemCategoryId(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 >
                   <option value="">-- Chọn danh mục --</option>
                   {categories.map((c) => (
@@ -750,7 +713,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
               </div>
 
               <div>
-                <label htmlFor="settings-dish-name" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-name" className="elera-label">
                   Tên món <span className="text-amber-600">*</span>
                 </label>
                 <input
@@ -760,13 +723,13 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   placeholder="VD: Sườn Nướng Mắc Khén"
                   value={itemName}
                   onChange={(e) => setItemName(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="settings-dish-description" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="settings-dish-description" className="elera-label">
                 Mô tả chi tiết món ăn
               </label>
               <textarea
@@ -775,13 +738,13 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                 placeholder="Mô tả hương vị, nguyên liệu đặc sắc bản địa..."
                 value={itemDescription}
                 onChange={(e) => setItemDescription(e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="settings-dish-price" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-price" className="elera-label">
                   Đơn giá (VNĐ) <span className="text-amber-600">*</span>
                 </label>
                 <input
@@ -792,12 +755,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   step={1}
                   value={itemPriceVnd}
                   onChange={(e) => setItemPriceVnd(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
 
               <div>
-                <label htmlFor="settings-dish-portion" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-portion" className="elera-label">
                   Khẩu phần (Serving size)
                 </label>
                 <input
@@ -806,14 +769,14 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   placeholder="VD: 1 đĩa (2-3 người ăn)"
                   value={itemServingSize}
                   onChange={(e) => setItemServingSize(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
             </div>
 
             {/* Image Upload Area */}
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-              <label htmlFor="settings-dish-image" className="block text-xs font-bold text-slate-700">
+              <label htmlFor="settings-dish-image" className="block text-xs font-semibold text-slate-700">
                 Ảnh món ăn (JPEG, PNG, WebP ≤ 5MB)
               </label>
               <div className="flex items-center gap-4">
@@ -839,12 +802,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                     className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-amber-600 hover:file:bg-slate-200 cursor-pointer"
                   />
                   {isUploadingImage && (
-                    <p className="text-[11px] text-amber-600 animate-pulse">
+                    <p className="text-xs text-amber-600 animate-pulse">
                       Đang kiểm tra và tải ảnh lên Storage...
                     </p>
                   )}
                   {imageUploadError && (
-                    <p role="alert" className="text-[11px] text-rose-600 font-semibold">{imageUploadError}</p>
+                    <p role="alert" className="text-xs text-rose-600 font-semibold">{imageUploadError}</p>
                   )}
                 </div>
               </div>
@@ -853,7 +816,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
             {/* Additional Attributes */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="settings-dish-spice" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-spice" className="elera-label">
                   Độ cay (0..5)
                 </label>
                 <input
@@ -863,12 +826,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   max={5}
                   value={itemSpiceLevel}
                   onChange={(e) => setItemSpiceLevel(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
 
               <div>
-                <label htmlFor="settings-dish-eta" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-eta" className="elera-label">
                   Thời gian chuẩn bị ship
                 </label>
                 <input
@@ -876,12 +839,12 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   type="text"
                   value={itemDeliveryEta}
                   onChange={(e) => setItemDeliveryEta(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
 
               <div>
-                <label htmlFor="settings-dish-pairings" className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="settings-dish-pairings" className="elera-label">
                   Gợi ý dùng kèm
                 </label>
                 <input
@@ -890,13 +853,13 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   placeholder="VD: Rượu mận Tả Van"
                   value={itemPairingNote}
                   onChange={(e) => setItemPairingNote(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                  className="elera-input w-full"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="settings-dish-tags" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="settings-dish-tags" className="elera-label">
                 Thẻ / Tags (cách nhau bởi dấu phẩy)
               </label>
               <input
@@ -905,7 +868,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                 placeholder="VD: món nướng, đặc sản, rau rừng"
                 value={itemTags}
                 onChange={(e) => setItemTags(e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-amber-500"
+                className="elera-input w-full"
               />
             </div>
 
@@ -916,7 +879,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   type="checkbox"
                   checked={itemAllowDineIn}
                   onChange={(e) => setItemAllowDineIn(e.target.checked)}
-                  className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
+                  className="rounded border-slate-300 bg-white text-(--muted) focus:ring-amber-500"
                 />
                 <span>Tại bàn</span>
               </label>
@@ -926,7 +889,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   type="checkbox"
                   checked={itemAllowDelivery}
                   onChange={(e) => setItemAllowDelivery(e.target.checked)}
-                  className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
+                  className="rounded border-slate-300 bg-white text-(--muted) focus:ring-amber-500"
                 />
                 <span>Giao hàng</span>
               </label>
@@ -936,7 +899,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   type="checkbox"
                   checked={itemIsSignature}
                   onChange={(e) => setItemIsSignature(e.target.checked)}
-                  className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
+                  className="rounded border-slate-300 bg-white text-(--muted) focus:ring-amber-500"
                 />
                 <span>Đặc sản quán</span>
               </label>
@@ -946,7 +909,7 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                   type="checkbox"
                   checked={itemIsBestseller}
                   onChange={(e) => setItemIsBestseller(e.target.checked)}
-                  className="rounded border-slate-300 bg-white text-amber-500 focus:ring-amber-500"
+                  className="rounded border-slate-300 bg-white text-(--muted) focus:ring-amber-500"
                 />
                 <span>Món bán chạy</span>
               </label>
@@ -958,14 +921,14 @@ export const MenuContentSection: FC<MenuContentSectionProps> = ({
                 type="button"
                 onClick={closeItem}
                 disabled={isSubmittingItem || isUploadingImage}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+                className="elera-btn-secondary"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingItem || isUploadingImage}
-                className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+                className="elera-btn-primary"
               >
                 {isSubmittingItem && (
                   <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />

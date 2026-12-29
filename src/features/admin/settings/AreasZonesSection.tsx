@@ -1,5 +1,6 @@
+import { AdminBadge, AdminEmpty } from '../components/AdminCard'
 import { useState, type FC, type FormEvent } from 'react'
-import { Building2, Truck, Plus, Edit2, Trash2, X, Check } from 'lucide-react'
+import { Plus, Edit2, Trash2, X, Check } from 'lucide-react'
 import { Dialog } from '@/shared/ui/Dialog'
 import { adminApi } from '@/shared/lib/api/client'
 import { ApiError } from '@/shared/lib/api/types'
@@ -214,25 +215,20 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
   return (
     <div className="space-y-6">
       {/* Seating Areas Section */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="admin-panel admin-settings-panel">
+        <div className="admin-panel-head">
           <div>
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-600">
-                <Building2 className="w-4 h-4" />
-              </div>
-              <h2 className="text-sm font-bold text-slate-900">
+            <h2>
                 Khu Vực Bàn & Không Gian Quán
               </h2>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
+            <p>
               Phân chia không gian bàn ăn (Trong nhà, Sân thượng, Ngoài trời, Phòng VIP)
             </p>
           </div>
           <button
             type="button"
             onClick={handleOpenCreateArea}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+            className="elera-btn-primary self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Thêm Khu Vực</span>
@@ -240,23 +236,23 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
         </div>
 
         {seatingAreas.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-600">Chưa có khu vực bàn.</p>
+          <AdminEmpty title="Chưa có khu vực bàn." />
         ) : (
-          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <ul className="admin-rows">
             {seatingAreas.map((area) => (
-              <li key={area.id} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 [overflow-wrap:anywhere]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">{area.name}</h3>
-                  <span className={`rounded-full px-2 py-1 text-xs font-medium ${area.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
-                    {area.active ? 'Hoạt động' : 'Tạm dừng'}
-                  </span>
+              <li key={area.id} className="admin-row flex-wrap">
+                <div className="admin-row-main basis-52">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="admin-row-title">{area.name}</h3>
+                    <AdminBadge tone={area.active ? 'success' : 'neutral'}>{area.active ? 'Hoạt động' : 'Tạm dừng'}</AdminBadge>
+                  </div>
+                  <p className="admin-row-meta">{area.code} · Thứ tự {area.sort_order}</p>
                 </div>
-                <p className="text-xs text-slate-600">{area.code} · Thứ tự {area.sort_order}</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button type="button" aria-label={`Sửa ${area.name}`} className="elera-btn-secondary" onClick={() => handleOpenEditArea(area)}>
+                <div className="-mx-2.5 flex">
+                  <button type="button" aria-label={`Sửa ${area.name}`} className="elera-btn-quiet" onClick={() => handleOpenEditArea(area)}>
                     <Edit2 size={14} aria-hidden="true" /> Sửa
                   </button>
-                  <button type="button" aria-label={`Xóa ${area.name}`} className="elera-btn-secondary text-rose-700" onClick={() => handleDeleteArea(area)}>
+                  <button type="button" aria-label={`Xóa ${area.name}`} className="elera-btn-quiet !text-(--danger)" onClick={() => handleDeleteArea(area)}>
                     <Trash2 size={14} aria-hidden="true" /> Xóa
                   </button>
                 </div>
@@ -267,25 +263,20 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
       </div>
 
       {/* Delivery Zones Section */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="admin-panel admin-settings-panel">
+        <div className="admin-panel-head">
           <div>
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-600">
-                <Truck className="w-4 h-4" />
-              </div>
-              <h2 className="text-sm font-bold text-slate-900">
+            <h2>
                 Khu Vực Giao Hàng & Phí Ship
               </h2>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
+            <p>
               Cấu hình phạm vi bán kính, phí vận chuyển và ngưỡng miễn phí ship
             </p>
           </div>
           <button
             type="button"
             onClick={handleOpenCreateZone}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+            className="elera-btn-primary self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Thêm Khu Vực Ship</span>
@@ -293,24 +284,24 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
         </div>
 
         {deliveryZones.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-600">Chưa có vùng giao hàng.</p>
+          <AdminEmpty title="Chưa có vùng giao hàng." />
         ) : (
-          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <ul className="admin-rows">
             {deliveryZones.map((zone) => (
-              <li key={zone.id} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 [overflow-wrap:anywhere]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">{zone.name}</h3>
-                  <span className={`rounded-full px-2 py-1 text-xs font-medium ${zone.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
-                    {zone.active ? 'Hoạt động' : 'Tạm dừng'}
-                  </span>
+              <li key={zone.id} className="admin-row flex-wrap">
+                <div className="admin-row-main basis-52">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="admin-row-title">{zone.name}</h3>
+                    <AdminBadge tone={zone.active ? 'success' : 'neutral'}>{zone.active ? 'Hoạt động' : 'Tạm dừng'}</AdminBadge>
+                  </div>
+                  <p className="admin-row-meta">Phí {zone.fee_vnd.toLocaleString('vi-VN')} đ · {zone.free_threshold_vnd === null ? 'Không miễn phí' : `Miễn phí từ ${zone.free_threshold_vnd.toLocaleString('vi-VN')} đ`}</p>
+                  {zone.description && <p className="admin-row-meta">{zone.description}</p>}
                 </div>
-                <p className="text-xs text-slate-600">Phí {zone.fee_vnd.toLocaleString('vi-VN')} đ · {zone.free_threshold_vnd === null ? 'Không miễn phí' : `Miễn phí từ ${zone.free_threshold_vnd.toLocaleString('vi-VN')} đ`}</p>
-                {zone.description && <p className="text-xs text-slate-600">{zone.description}</p>}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button type="button" aria-label={`Sửa ${zone.name}`} className="elera-btn-secondary" onClick={() => handleOpenEditZone(zone)}>
+                <div className="-mx-2.5 flex">
+                  <button type="button" aria-label={`Sửa ${zone.name}`} className="elera-btn-quiet" onClick={() => handleOpenEditZone(zone)}>
                     <Edit2 size={14} aria-hidden="true" /> Sửa
                   </button>
-                  <button type="button" aria-label={`Xóa ${zone.name}`} className="elera-btn-secondary text-rose-700" onClick={() => handleDeleteZone(zone)}>
+                  <button type="button" aria-label={`Xóa ${zone.name}`} className="elera-btn-quiet !text-(--danger)" onClick={() => handleDeleteZone(zone)}>
                     <Trash2 size={14} aria-hidden="true" /> Xóa
                   </button>
                 </div>
@@ -325,7 +316,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
         <Dialog isOpen onClose={closeArea} title={editingArea ? `Sửa Khu Vực: ${editingArea.name}` : 'Thêm Khu Vực Bàn Mới'}
           className="admin-settings-dialog max-w-md" closeOnOverlayClick={false}>
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900">
               {editingArea ? `Sửa Khu Vực: ${editingArea.name}` : 'Thêm Khu Vực Bàn Mới'}
             </h3>
             <button
@@ -333,7 +324,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
               aria-label="Đóng hộp thoại"
               onClick={closeArea}
               disabled={isSubmittingArea}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
+              className="elera-icon-btn shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -341,7 +332,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
 
           <form onSubmit={handleSaveArea} className="space-y-4 text-xs">
             <div>
-              <label htmlFor="area-code" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="area-code" className="elera-label">
                 Mã khu vực (Code) <span className="text-rose-500">*</span>
               </label>
               <input
@@ -351,12 +342,12 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 placeholder="VD: INDOOR, OUTDOOR, ROOFTOP, VIP"
                 value={areaCode}
                 onChange={(e) => setAreaCode(e.target.value.toUpperCase())}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div>
-              <label htmlFor="area-name" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="area-name" className="elera-label">
                 Tên hiển thị khu vực <span className="text-rose-500">*</span>
               </label>
               <input
@@ -366,12 +357,12 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 placeholder="VD: Sảnh Tầng 1, Sân Thượng Thoáng Mát"
                 value={areaName}
                 onChange={(e) => setAreaName(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div>
-              <label htmlFor="area-sort" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="area-sort" className="elera-label">
                 Thứ tự hiển thị
               </label>
               <input
@@ -379,7 +370,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 type="number"
                 value={areaSortOrder}
                 onChange={(e) => setAreaSortOrder(Number(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
@@ -402,14 +393,14 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 type="button"
                 onClick={closeArea}
                 disabled={isSubmittingArea}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
+                className="elera-btn-secondary"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingArea}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                className="elera-btn-primary"
               >
                 {isSubmittingArea ? (
                   <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -428,7 +419,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
         <Dialog isOpen onClose={closeZone} title={editingZone ? `Sửa Vùng Giao: ${editingZone.name}` : 'Thêm Khu Vực Giao Hàng Mới'}
           className="admin-settings-dialog max-w-md" closeOnOverlayClick={false}>
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900">
               {editingZone ? `Sửa Vùng Giao: ${editingZone.name}` : 'Thêm Khu Vực Giao Hàng Mới'}
             </h3>
             <button
@@ -436,7 +427,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
               aria-label="Đóng hộp thoại"
               onClick={closeZone}
               disabled={isSubmittingZone}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
+              className="elera-icon-btn shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -444,7 +435,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
 
           <form onSubmit={handleSaveZone} className="space-y-4 text-xs">
             <div>
-              <label htmlFor="zone-name" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="zone-name" className="elera-label">
                 Tên khu vực ship <span className="text-rose-500">*</span>
               </label>
               <input
@@ -454,13 +445,13 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 id="zone-name"
                 value={zoneName}
                 onChange={(e) => setZoneName(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="zone-fee" className="block font-semibold text-slate-700 mb-1">
+                <label htmlFor="zone-fee" className="elera-label">
                   Phí giao hàng (VNĐ) <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -471,12 +462,12 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                   required
                   value={zoneFeeVnd}
                   onChange={(e) => setZoneFeeVnd(Number(e.target.value))}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="elera-input w-full"
                 />
               </div>
 
               <div>
-                <label htmlFor="zone-threshold" className="block font-semibold text-slate-700 mb-1">
+                <label htmlFor="zone-threshold" className="elera-label">
                   Miễn ship từ (VNĐ)
                 </label>
                 <input
@@ -489,13 +480,13 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                   onChange={(e) =>
                     setZoneFreeThresholdVnd(e.target.value ? Number(e.target.value) : null)
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="elera-input w-full"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="zone-description" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="zone-description" className="elera-label">
                 Mô tả chi tiết / Phường xã áp dụng
               </label>
               <textarea
@@ -504,12 +495,12 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 placeholder="Ghi rõ bán kính hoặc các phường được phục vụ..."
                 value={zoneDescription}
                 onChange={(e) => setZoneDescription(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
             <div>
-              <label htmlFor="zone-sort" className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="zone-sort" className="elera-label">
                 Thứ tự ưu tiên
               </label>
               <input
@@ -517,7 +508,7 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 type="number"
                 value={zoneSortOrder}
                 onChange={(e) => setZoneSortOrder(Number(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="elera-input w-full"
               />
             </div>
 
@@ -540,14 +531,14 @@ export const AreasZonesSection: FC<AreasZonesSectionProps> = ({
                 type="button"
                 onClick={closeZone}
                 disabled={isSubmittingZone}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition"
+                className="elera-btn-secondary"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingZone}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                className="elera-btn-primary"
               >
                 {isSubmittingZone ? (
                   <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />

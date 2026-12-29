@@ -8,7 +8,6 @@ import {
   ShoppingBag,
   Trash2,
   Truck,
-  UtensilsCrossed,
   X,
   AlertCircle,
 } from 'lucide-react'
@@ -335,15 +334,13 @@ export function AdminCreateOrder({
     >
       <form
         onSubmit={submit}
-        className="bg-white border border-[#e2e3e3] rounded-t-2xl sm:rounded-2xl w-full max-w-5xl max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden elera-animate-modal"
+        className="bg-white border border-(--stroke) rounded-t-2xl sm:rounded-2xl w-full max-w-5xl max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden elera-animate-modal"
       >
-        <div className="px-5 py-4 border-b border-[#e2e3e3] flex items-center justify-between bg-[#faf9f7] shrink-0">
+        <div className="px-5 py-4 border-b border-(--stroke) flex items-center justify-between bg-(--sunken) shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#7cd56e]/25 text-[#24541c] flex items-center justify-center">
-              <UtensilsCrossed className="w-4 h-4" />
-            </div>
+            
             <div>
-              <h2 id="create-order-title" className="text-base font-bold text-[#171a17]">
+              <h2 id="create-order-title" className="text-base font-semibold text-(--ink)">
                 Tạo đơn hàng
               </h2>
             </div>
@@ -353,7 +350,7 @@ export function AdminCreateOrder({
             disabled={busy}
             onClick={onClose}
             aria-label="Đóng"
-            className="elera-btn-secondary h-8 px-3 text-xs gap-1"
+            className="elera-btn-secondary"
           >
             <X className="w-3.5 h-3.5" />
             <span>Đóng</span>
@@ -366,14 +363,14 @@ export function AdminCreateOrder({
             {error && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2"
+                className="p-3 rounded-xl bg-rose-50 text-[13px] text-rose-700 flex items-center gap-2"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                 <span>{error}</span>
               </div>
             )}
             {pending && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-amber-50 text-[13px] text-amber-800 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Chưa xác nhận được kết quả tạo đơn. Kiểm tra lại để tránh gửi trùng.
                 </span>
@@ -384,7 +381,7 @@ export function AdminCreateOrder({
                     sessionStorage.removeItem(storageKey)
                     setPending(null)
                   }}
-                  className="min-h-11 text-xs font-semibold underline disabled:opacity-50"
+                  className="min-h-11 text-[13px] font-semibold underline disabled:opacity-50"
                 >
                   Bỏ lưu yêu cầu
                 </button>
@@ -397,26 +394,26 @@ export function AdminCreateOrder({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain md:overflow-hidden">
         <fieldset
           disabled={busy || loading}
-          className="min-w-0 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#e2e3e3]"
+          className="min-w-0 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-(--stroke)"
         >
           <div className="flex flex-col min-w-0 md:min-h-0 md:h-[68dvh]">
-            <div className="p-4 border-b border-[#e2e3e3] space-y-3 bg-white shrink-0">
+            <div className="p-4 border-b border-(--stroke) space-y-3 bg-white shrink-0">
               <div className="relative">
-                <Search className="w-4 h-4 text-[#787979] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-(--muted) absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   aria-label="Tìm món"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Tìm nhanh tên món (gõ không dấu cũng khớp)..."
-                  className="elera-input w-full pl-9 pr-8"
+                  className="elera-input w-full !pl-10 !pr-11"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     aria-label="Xóa tìm món"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#787979] hover:text-[#171a17]"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-(--muted) hover:text-(--ink)"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -445,11 +442,11 @@ export function AdminCreateOrder({
               </div>
             </div>
 
-            <div className="flex-1 md:overflow-y-auto p-4 space-y-2 bg-[#faf9f7]/60">
+            <div className="flex-1 md:overflow-y-auto p-4 space-y-2 bg-(--sunken)/60">
               {loading ? (
-                <p className="py-12 text-center text-xs text-[#787979]">Đang tải thực đơn...</p>
+                <p className="py-12 text-center text-[13px] text-(--muted)">Đang tải thực đơn...</p>
               ) : visibleMenu.length === 0 ? (
-                <p className="py-12 text-center text-xs text-[#787979]">
+                <p className="py-12 text-center text-[13px] text-(--muted)">
                   Không tìm thấy món phù hợp với bộ lọc hiện tại.
                 </p>
               ) : (
@@ -470,27 +467,27 @@ export function AdminCreateOrder({
                       key={item.id}
                       className={`p-3 rounded-xl border transition bg-white ${
                         qty > 0
-                          ? 'border-[#7cd56e] bg-[#e4f7c6]/15 shadow-2xs'
+                          ? 'border-(--accent) bg-(--success-soft)/15'
                           : orderable
-                            ? 'border-[#e2e3e3] hover:border-[#c8cac8]'
-                            : 'border-[#e2e3e3] opacity-60 bg-[#f6f5f3]'
+                            ? 'border-(--stroke) hover:border-(--stroke-strong)'
+                            : 'border-(--stroke) opacity-60 bg-(--sunken)'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-semibold text-[#171a17] wrap-anywhere">
+                            <span className="text-sm font-semibold text-(--ink) wrap-anywhere">
                               {item.name}
                             </span>
                             {item.category_name && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f6f5f3] text-[#787979]">
+                              <span className="text-[13px] px-1.5 py-0.5 rounded bg-(--sunken) text-(--muted)">
                                 {item.category_name}
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 text-xs font-mono font-semibold text-[#2e5b15]">
+                          <div className="mt-0.5 text-[13px] tabular-nums font-semibold text-(--ink)">
                             {!orderable ? (
-                              <span className="text-amber-700 font-sans font-medium text-[11px]">
+                              <span className="text-amber-700 font-sans font-medium text-[13px]">
                                 Thời giá (cập nhật giá cố định trong Thực đơn để gọi)
                               </span>
                             ) : isRange ? (
@@ -517,7 +514,7 @@ export function AdminCreateOrder({
                             </button>
                             <input
                               aria-label={`Số lượng ${item.name}`}
-                              className="elera-input w-14 text-center font-mono font-semibold py-1 px-1.5"
+                              className="elera-input w-14 text-center tabular-nums font-semibold py-1 px-1.5"
                               type="number"
                               min={0}
                               max={99}
@@ -528,7 +525,7 @@ export function AdminCreateOrder({
                               type="button"
                               onClick={() => setQty(item, qty + 1)}
                               disabled={qty >= 99}
-                              className="elera-icon-btn w-7 h-7 rounded-lg bg-[#2b2e2c] text-white border-[#2b2e2c] hover:bg-[#171a17]"
+                              className="elera-icon-btn admin-stepper-add"
                               title="Thêm"
                             >
                               <Plus className="w-3.5 h-3.5" />
@@ -538,8 +535,8 @@ export function AdminCreateOrder({
                       </div>
 
                       {orderable && isRange && rangeSteps.length > 1 && (
-                        <div className="mt-2.5 pt-2 border-t border-[#e2e3e3]/70 flex items-center flex-wrap gap-1.5">
-                          <span className="text-[10.5px] font-medium text-[#787979] mr-1">
+                        <div className="mt-2.5 pt-2 border-t border-(--stroke)/70 flex items-center flex-wrap gap-1.5">
+                          <span className="text-[13px] font-medium text-(--muted) mr-1">
                             Mức giá phần:
                           </span>
                           {rangeSteps.map((stepPrice) => (
@@ -551,10 +548,10 @@ export function AdminCreateOrder({
                                 setUnitPrices((prev) => ({ ...prev, [item.id]: stepPrice }))
                                 if (qty === 0) setQty(item, 1)
                               }}
-                              className={`min-h-11 px-2 py-0.5 rounded-lg text-xs font-mono font-semibold border transition ${
+                              className={`min-h-11 px-2 py-0.5 rounded-lg text-[13px] tabular-nums font-semibold border transition ${
                                 chosenPrice === stepPrice
-                                  ? 'bg-[#2b2e2c] text-white border-[#2b2e2c]'
-                                  : 'bg-[#faf9f7] text-[#5c5e63] border-[#dedfdb] hover:border-[#7cd56e]'
+                                  ? 'bg-(--accent) text-white border-(--accent)'
+                                  : 'bg-(--sunken) text-(--ink-secondary) border-(--stroke) hover:border-(--accent)'
                               }`}
                             >
                               {stepPrice.toLocaleString('vi-VN')}đ
@@ -587,10 +584,10 @@ export function AdminCreateOrder({
                       type="button"
                       onClick={() => changeChannel(val)}
                       aria-pressed={type === val}
-                      className={`min-h-11 py-2 px-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      className={`min-h-11 py-2 px-1.5 rounded-xl border text-[13px] font-semibold flex items-center justify-center gap-1.5 transition ${
                         type === val
-                          ? 'bg-[#2b2e2c] text-white border-[#2b2e2c] shadow-2xs'
-                          : 'bg-[#faf9f7] text-[#5c5e63] border-[#e2e3e3] hover:bg-white'
+                          ? 'bg-(--accent) text-white border-(--accent)'
+                          : 'bg-(--sunken) text-(--ink-secondary) border-(--stroke) hover:bg-white'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -626,8 +623,8 @@ export function AdminCreateOrder({
                   </label>
 
                   {idleTables.length > 0 && (
-                    <div className="p-2.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3] space-y-1.5">
-                      <p className="text-[11px] font-medium text-[#5c5e63]">
+                    <div className="p-2.5 bg-(--sunken) rounded-[10px] space-y-1.5">
+                      <p className="text-[13px] font-medium text-(--ink-secondary)">
                         Bàn đang trống — bấm để mở phiên &amp; chọn ngay:
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -733,17 +730,17 @@ export function AdminCreateOrder({
               </label>
 
               {/* Selected Cart Items Preview */}
-              <div className="rounded-xl border border-[#e2e3e3] bg-[#faf9f7] p-3 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#171a17]">
+              <div className="rounded-[10px] bg-(--sunken) p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-[13px] font-semibold text-(--ink)">
                   <span className="inline-flex items-center gap-1.5">
-                    <ShoppingBag className="w-3.5 h-3.5 text-[#2e5b15]" />
+                    <ShoppingBag className="w-3.5 h-3.5 text-(--ink)" />
                     <span>Món đã chọn ({selectedLines.reduce((s, l) => s + l.quantity, 0)})</span>
                   </span>
                   {selectedLines.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setQuantities({})}
-                      className="min-h-11 text-xs text-rose-700 hover:underline font-medium"
+                      className="min-h-11 text-[13px] text-rose-700 hover:underline font-medium"
                     >
                       Xóa hết
                     </button>
@@ -751,29 +748,29 @@ export function AdminCreateOrder({
                 </div>
 
                 {selectedLines.length === 0 ? (
-                  <p className="text-[11px] text-[#787979] py-2">
+                  <p className="text-[13px] text-(--muted) py-2">
                     Chưa chọn món nào.
                   </p>
                 ) : (
-                  <div className="max-h-36 overflow-y-auto divide-y divide-[#e2e3e3]/70 text-xs">
+                  <div className="max-h-36 overflow-y-auto divide-y divide-(--stroke)/70 text-[13px]">
                     {selectedLines.map(({ item, quantity, unitPrice, lineTotal }) => (
                       <div key={item.id} className="py-1.5 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <span className="font-medium text-[#171a17] truncate block">
+                          <span className="font-medium text-(--ink) truncate block">
                             {quantity}× {item.name}
                           </span>
-                          <span className="text-[10.5px] font-mono text-[#787979]">
+                          <span className="text-[13px] tabular-nums text-(--muted)">
                             {unitPrice.toLocaleString('vi-VN')}đ/phần
                           </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono font-semibold text-[#171a17]">
+                          <span className="tabular-nums font-semibold text-(--ink)">
                             {lineTotal.toLocaleString('vi-VN')}đ
                           </span>
                           <button
                             type="button"
                             onClick={() => setQty(item, 0)}
-                            className="elera-icon-btn text-[#787979] hover:text-rose-600"
+                            className="elera-icon-btn text-(--muted) hover:text-rose-600"
                             aria-label={`Bỏ ${item.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -787,22 +784,22 @@ export function AdminCreateOrder({
             </div>
 
             {/* Price breakdown */}
-            <div className="pt-3 border-t border-[#e2e3e3] space-y-3">
-              <div className="space-y-1 text-xs">
-                <div className="flex justify-between text-[#5c5e63]">
+            <div className="pt-3 border-t border-(--stroke) space-y-3">
+              <div className="space-y-1 text-[13px]">
+                <div className="flex justify-between text-(--ink-secondary)">
                   <span>Tạm tính món</span>
-                  <span className="font-mono font-medium">{subtotalVnd.toLocaleString('vi-VN')}đ</span>
+                  <span className="tabular-nums font-medium">{subtotalVnd.toLocaleString('vi-VN')}đ</span>
                 </div>
                 {type === 'delivery' && (
-                  <div className="flex justify-between text-[#5c5e63]">
+                  <div className="flex justify-between text-(--ink-secondary)">
                     <span>Phí giao hàng</span>
-                    <span className="font-mono font-medium">
+                    <span className="tabular-nums font-medium">
                       {activeZone ? `${shippingFeeVnd.toLocaleString('vi-VN')}đ` : 'Chọn khu vực'}
                     </span>
                   </div>
                 )}
                 {type === 'delivery' && minDeliveryVnd > 0 && subtotalVnd > 0 && subtotalVnd < minDeliveryVnd && (
-                  <p className="text-[11px] text-amber-700 font-medium">
+                  <p className="text-[13px] text-amber-700 font-medium">
                     Cần thêm {(minDeliveryVnd - subtotalVnd).toLocaleString('vi-VN')}đ để đủ mức giao tối thiểu ({minDeliveryVnd.toLocaleString('vi-VN')}đ).
                   </p>
                 )}
@@ -813,11 +810,11 @@ export function AdminCreateOrder({
         </fieldset>
         </div>
         )}
-        <div className="relative shrink-0 flex items-center justify-between gap-3 border-t border-[#e2e3e3] bg-white p-3 sm:px-5">
+        <div className="relative shrink-0 flex items-center justify-between gap-3 border-t border-(--stroke) bg-white p-3 sm:px-5">
           {!pending && (
             <div>
-              <p className="text-xs text-[#5c5e63]">Tổng cộng</p>
-              <p className="text-sm font-bold text-[#171a17] tabular-nums" aria-live="polite">
+              <p className="text-[13px] text-(--ink-secondary)">Tổng cộng</p>
+              <p className="text-sm font-semibold text-(--ink) tabular-nums" aria-live="polite">
                 {totalVnd.toLocaleString('vi-VN')} đ
               </p>
             </div>

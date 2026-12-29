@@ -13,7 +13,6 @@ import {
   Users,
   Settings,
   LogOut,
-  ArrowLeft,
   Search,
   Bell,
   RefreshCw,
@@ -160,7 +159,7 @@ export const AdminLayout: FC = () => {
         if (active) setIsRefreshing(false)
       }
     }
-    void loadHealth()
+    queueMicrotask(() => { if (active) void loadHealth() })
     return () => { active = false }
   }, [healthRefreshKey])
 
@@ -191,8 +190,8 @@ export const AdminLayout: FC = () => {
   }, [livePage, rateLimitedUntil])
 
   const handleSignOut = async () => {
-    await signOut()
-    navigate('/admin/login', { state: { manualLogout: true } })
+    await signOut('local')
+    navigate('/admin/login', { replace: true, state: { manualLogout: true } })
   }
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -211,7 +210,7 @@ export const AdminLayout: FC = () => {
 
   const navGroups = [
     {
-      group: 'VẬN HÀNH',
+      group: 'Vận hành',
       items: [
         { label: 'Tổng quan', path: '/admin', exact: true, icon: LayoutDashboard },
         { label: 'Đơn hàng', path: '/admin/orders', exact: false, icon: ClipboardList, badge: health?.pending_orders_count },
@@ -221,7 +220,7 @@ export const AdminLayout: FC = () => {
       ],
     },
     {
-      group: 'QUẢN LÝ',
+      group: 'Quản lý',
       items: [
         { label: 'Thực đơn', path: '/admin/menu', exact: false, icon: Utensils },
         { label: 'Menu Intelligence', path: '/admin/menu-intelligence', exact: false, icon: Sparkles },
@@ -230,7 +229,7 @@ export const AdminLayout: FC = () => {
       ],
     },
     {
-      group: 'HỆ THỐNG',
+      group: 'Hệ thống',
       items: [
         { label: 'Cài đặt', path: '/admin/settings', exact: false, icon: Settings },
       ],
@@ -279,7 +278,6 @@ export const AdminLayout: FC = () => {
                     ))}
                   </section>
                 ))}
-                <Link to="/" onClick={closeSidebar}><ArrowLeft size={20} aria-hidden="true" /> Về trang chủ</Link>
               </nav>
             </div>
           </>
@@ -291,8 +289,8 @@ export const AdminLayout: FC = () => {
             <div className="admin-mobile-brand">
               <img src="/brand/tiger345/source-exact/tiger-icon-light.svg" alt="" className="size-9 rounded-xl" />
               <Link to="/admin" className="min-w-0">
-                <span className="block text-sm font-bold tracking-tight">TIGER 345</span>
-                <span className="block text-xs text-[#787979]">Bếp &amp; Quán</span>
+                <span className="block text-[15px] leading-5 font-semibold tracking-tight">Tiger 345</span>
+                <span className="block text-xs text-(--muted)">Bếp &amp; Quán</span>
               </Link>
             </div>
             <button type="button" className="admin-mobile-search-toggle elera-icon-btn" aria-label={isMobileSearchOpen ? 'Đóng tìm kiếm' : 'Tìm đơn hàng'} aria-expanded={isMobileSearchOpen} aria-controls="admin-search" onClick={() => {
@@ -319,10 +317,11 @@ export const AdminLayout: FC = () => {
             {/* Right Top Bar Actions */}
             <div className="admin-topbar-actions">
               {/* System status badge */}
-              <div className="admin-connection-status hidden sm:inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-[#e4f7c6] border border-[#7cd56e]/30 text-[11px] text-[#3e6300] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#7cd56e] animate-pulse" />
-                <span>{rateLimitedUntil !== null ? 'Chờ máy chủ' : connectionError ? 'Mất kết nối' : health ? 'Đã kết nối' : 'Đang kết nối...'}</span>
-              </div>
+              {(rateLimitedUntil !== null || connectionError) && (
+                <div className="admin-connection-status admin-badge warning">
+                  <span>{rateLimitedUntil !== null ? 'Chờ máy chủ' : 'Mất kết nối'}</span>
+                </div>
+              )}
 
               {/* Manual Refresh Button */}
               <button
@@ -333,7 +332,7 @@ export const AdminLayout: FC = () => {
                 aria-label="Làm mới dữ liệu quản trị"
                 title={`Cập nhật lúc ${lastRefreshedAt.toLocaleTimeString('vi-VN')}`}
               >
-                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#7cd56e]' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-(--accent)' : ''}`} />
               </button>
 
               {/* Notification Bell */}
@@ -349,11 +348,10 @@ export const AdminLayout: FC = () => {
                   }
                   className="elera-icon-btn relative"
                   title="Thông báo đơn hàng"
+                  aria-label={`Đơn chờ xử lý: ${health?.pending_orders_count ?? 0}`}
                 >
-                  <Bell className="w-4 h-4" />
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#7cd56e] text-[#0f170e] rounded-full text-[9px] font-bold flex items-center justify-center ring-2 ring-white">
-                    {health?.pending_orders_count ?? 0}
-                  </span>
+                  <Bell className="w-5 h-5" />
+                  {(health?.pending_orders_count ?? 0) > 0 && <span className="admin-count">{health?.pending_orders_count}</span>}
                 </button>
               </div>
 
@@ -369,33 +367,26 @@ export const AdminLayout: FC = () => {
               </button>
 
               {/* Admin Profile Dropdown */}
-              <div className="relative pl-2 border-l border-[#e2e3e3]" ref={userMenuRef}>
+              <div className="relative" ref={userMenuRef}>
                 <button
                   type="button"
                   onClick={() => setIsUserMenuOpen((prev) => !prev)}
                   aria-label="Menu tài khoản quản trị"
-                  className="flex size-11 items-center justify-center rounded-xl hover:bg-[#f6f5f3] cursor-pointer"
+                  className="grid size-11 place-items-center rounded-full"
                   aria-expanded={isUserMenuOpen}
                   aria-haspopup="true"
                 >
-                  <div className="w-7 h-7 rounded-full bg-[#7cd56e]/20 text-[#24541c] font-bold text-xs flex items-center justify-center border border-[#7cd56e]/40 shrink-0">
-                    {initials}
-                  </div>
+                  <span className="admin-avatar">{initials}</span>
                 </button>
 
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-xl bg-white border border-[#e2e3e3] shadow-lg py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                    <div className="px-3.5 py-2 border-b border-[#e2e3e3]">
-                      <p className="text-xs font-semibold text-[#171a17] truncate">
-                        {adminProfile?.displayName || 'Bếp Trưởng'}
-                      </p>
-                      <p className="text-[11px] text-[#24541c] font-medium mt-0.5 flex items-center gap-1">
-                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#7cd56e]" />
-                        <span>Tài khoản Quản trị</span>
-                      </p>
+                  <div className="admin-account-menu elera-animate-modal">
+                    <div className="px-2.5 pt-2 pb-3">
+                      <p className="truncate text-[15px] font-semibold">{adminProfile?.displayName || 'Bếp Trưởng'}</p>
+                      <p className="text-[13px] text-(--muted)">Tài khoản quản trị</p>
                     </div>
 
-                    <div className="py-1">
+                    <div className="border-t border-(--stroke) py-1.5">
                       <button type="button" disabled={isRefreshing || rateLimitedUntil !== null} onClick={() => { setIsUserMenuOpen(false); triggerRefresh() }} className="admin-account-action admin-mobile-refresh disabled:opacity-50">
                         <RefreshCw size={16} aria-hidden="true" /> Làm mới dữ liệu quản trị
                       </button>
@@ -404,7 +395,7 @@ export const AdminLayout: FC = () => {
                         onClick={() => setIsUserMenuOpen(false)}
                         className="admin-account-action"
                       >
-                        <Users className="w-4 h-4 text-[#787979]" />
+                        <Users aria-hidden="true" />
                         <span>Tài khoản admin</span>
                       </Link>
                       <Link
@@ -412,12 +403,12 @@ export const AdminLayout: FC = () => {
                         onClick={() => setIsUserMenuOpen(false)}
                         className="admin-account-action"
                       >
-                        <Settings className="w-4 h-4 text-[#787979]" />
+                        <Settings aria-hidden="true" />
                         <span>Cài đặt hệ thống</span>
                       </Link>
                     </div>
 
-                    <div className="my-1 border-t border-[#e2e3e3]" />
+                    <div className="mb-1.5 border-t border-(--stroke)" />
 
                     <button
                       type="button"

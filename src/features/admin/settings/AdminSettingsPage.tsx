@@ -30,6 +30,7 @@ import { MenuContentSection } from './MenuContentSection'
 import { AreasZonesSection } from './AreasZonesSection'
 import { FeedbackAuditSection } from './FeedbackAuditSection'
 import { ConciergeLlmSection } from './ConciergeLlmSection'
+import { AdminBadge, AdminPageHeader } from '../components/AdminCard'
 import { AdminLoading } from '../components/AdminLoading'
 
 const settingsTabs = [
@@ -146,23 +147,8 @@ export const AdminSettingsPage: FC = () => {
 
   return (
     <div className="admin-settings space-y-5">
-      <div className="admin-dashboard-heading">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Cài Đặt & Cấu Hình Quán
-            </h1>
-            {settings && (
-              <span className="font-mono text-xs text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md font-semibold">
-                v{settings.version}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Điều chỉnh giờ phục vụ, phí vận chuyển, khu vực chỗ ngồi và nhật ký vận hành
-          </p>
-        </div>
-
+      <AdminPageHeader title="Cài Đặt & Cấu Hình Quán" description="Giờ phục vụ, phí vận chuyển, khu vực chỗ ngồi và nhật ký vận hành.">
+        {settings && <AdminBadge plain>v{settings.version}</AdminBadge>}
         {activeTab !== 'chatbot' && (
           <button
             type="button"
@@ -172,17 +158,17 @@ export const AdminSettingsPage: FC = () => {
             disabled={isLoading}
             className="elera-btn-secondary"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-400'}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
           </button>
         )}
-      </div>
+      </AdminPageHeader>
 
       {tabReady && loadErrors.length > 0 && <p role="alert" className="admin-inline-warning">Chưa tải được {loadErrors.join(', ')}. Bấm Làm mới để thử lại.</p>}
       {statusMessage && (
         <div
           role={statusMessage.type === 'error' ? 'alert' : 'status'}
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs transition-all ${
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between transition-all ${
             statusMessage.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
@@ -207,7 +193,7 @@ export const AdminSettingsPage: FC = () => {
         </div>
       )}
 
-      <div role="group" aria-label="Mục cài đặt" className="admin-settings-switcher">
+      <div role="group" aria-label="Mục cài đặt" className="admin-chip-row admin-settings-switcher">
         {settingsTabs.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" aria-pressed={activeTab === id} onClick={() => {
             activeTabRef.current = id
@@ -222,26 +208,10 @@ export const AdminSettingsPage: FC = () => {
 
       {/* Dedicated Menu Page Notice Banner */}
       {activeTab === 'menu' && (
-        <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <UtensilsCrossed className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-slate-900">
-                Quản lý món đang phục vụ
-              </div>
-              <div className="text-[11px] text-slate-600">
-                Tìm món và cập nhật trạng thái bán.
-              </div>
-            </div>
-          </div>
-          <Link
-            to="/admin/menu"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-2xs transition shrink-0"
-          >
-            <span>Mở Trang Thực Đơn</span>
-            <ExternalLink className="w-3 h-3" />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[12px] bg-(--accent-soft) py-2 pr-2 pl-4 text-sm">
+          <p>Đổi giá, ẩn hiện hoặc báo hết món nhanh hơn ở trang Thực đơn.</p>
+          <Link to="/admin/menu" className="admin-link px-2">
+            Mở Trang Thực Đơn <ExternalLink className="size-4" aria-hidden="true" />
           </Link>
         </div>
       )}

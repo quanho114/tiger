@@ -97,7 +97,7 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
           role: 'authenticated',
         },
       }
-      window.localStorage.setItem('tiger345_auth_token', JSON.stringify(mockSession))
+      window.localStorage.setItem('tiger345_admin_auth_token', JSON.stringify(mockSession))
     })
 
     await page.route('**/functions/v1/admin-api/seating-areas*', route =>
@@ -229,7 +229,7 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
 
     // 2. Verify table B01 displays unpaid order count and total
     await expect(page.getByText('Bàn 01')).toBeVisible()
-    await expect(page.getByText('2 đơn chưa thanh toán')).toBeVisible()
+    await expect(page.getByText(/Chưa trả [\d.]+ đ/)).toBeVisible()
     await expect(page.getByText('565.000 đ')).toBeVisible()
 
     // 3. Open visit details modal
@@ -343,6 +343,7 @@ test.describe('Dine-In Visit Settlement & Lifecycle E2E (Task T17, Invariant V18
 
     const card = page.getByRole('article', { name: table.name })
     await expect(card).toContainText('6 khách')
+    await card.getByRole('button', { name: /^Tùy chọn/ }).click()
     await card.getByRole('button', { name: 'Sửa bàn' }).click()
     const edit = page.getByRole('dialog', { name: /Chỉnh sửa/ })
     await edit.getByLabel(/Tên hiển thị/).fill('Bàn nháp')

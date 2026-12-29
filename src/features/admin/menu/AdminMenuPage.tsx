@@ -1,22 +1,16 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type FC, type ChangeEvent, type FormEvent } from 'react'
-import { useSearchParams, Link } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   Search,
   Plus,
   CheckCircle2,
-  XCircle,
-  Edit2,
   Utensils,
   AlertCircle,
   X,
-  Star,
-  Flame,
   FolderKanban,
   Upload,
   EyeOff,
-  Eye,
   RefreshCw,
-  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
@@ -24,6 +18,7 @@ import { ApiError } from '@/shared/lib/api/types'
 import { sanitizeSafeImageUrl } from '@/shared/lib/security'
 import { Dialog } from '@/shared/ui/Dialog'
 import { useAdmin } from '../layout/AdminContext'
+import { AdminEmpty, AdminMoreFilters, AdminPageHeader } from '../components/AdminCard'
 import { AdminLoading } from '../components/AdminLoading'
 import type { AdminMenuItem, AdminCategory } from '../types'
 import {
@@ -200,16 +195,13 @@ export const AdminMenuPage: FC = () => {
     setIsDishModalOpen(true)
   }
 
-  const handleQuickToggleField = async (
-    item: AdminMenuItem,
-    field: 'available' | 'published'
-  ) => {
+  const handleToggleAvailable = async (item: AdminMenuItem) => {
     if (togglingId) return
     setTogglingId(item.id)
-    const nextVal = !item[field]
+    const nextVal = !item.available
     try {
       const res = await adminApi.patch<AdminMenuItem>(`/menu-items/${item.id}`, {
-        [field]: nextVal,
+        available: nextVal,
         expected_version: item.version,
       })
       setMenuItems((prev) =>
@@ -224,15 +216,7 @@ export const AdminMenuPage: FC = () => {
             : row
         )
       )
-      if (field === 'available') {
-        showToast(
-          `Đã chuyển "${item.name}" sang trạng thái: ${nextVal ? 'Còn món' : 'Hết món'}`
-        )
-      } else {
-        showToast(
-          `Đã ${nextVal ? 'hiển thị lại' : 'ẩn'} món "${item.name}" trên thực đơn khách`
-        )
-      }
+      showToast(`Đã chuyển "${item.name}" sang trạng thái: ${nextVal ? 'Còn món' : 'Hết món'}`)
       triggerRefresh()
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
@@ -467,42 +451,30 @@ export const AdminMenuPage: FC = () => {
   }
 
   return (
-    <div className="space-y-4 max-w-7xl mx-auto pb-12 font-sans tracking-[-0.01em]">
+    <div className="space-y-4 max-w-7xl mx-auto pb-12">
       {toast && (
         <div
           role="status"
           className={`fixed bottom-6 right-6 z-50 text-xs px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 border ${
             toast.tone === 'error'
               ? 'bg-rose-950 text-rose-50 border-rose-700'
-              : 'bg-[#2b2e2c] text-white border-[#3e423f]'
+              : 'bg-(--accent) text-white border-(--accent)'
           }`}
         >
           {toast.tone === 'error' ? (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-[#7cd56e] shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-(--accent) shrink-0" />
           )}
           <span className="font-medium">{toast.text}</span>
         </div>
       )}
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-[#171a17]">
-              Thực đơn &amp; Bếp
-            </h1>
-          </div>
-          <p className="text-xs text-[#787979] mt-1">
-            Chỉnh món, giá bán và tình trạng phục vụ.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <AdminPageHeader title="Thực đơn & Bếp" description="Chỉnh món, giá bán và tình trạng phục vụ.">
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="elera-btn-primary min-h-11 gap-1.5 px-3 text-xs"
+            className="elera-btn-primary"
           >
             <Plus className="w-4 h-4" />
             <span>Thêm món mới</span>
@@ -516,25 +488,17 @@ export const AdminMenuPage: FC = () => {
               setCatForm({ name: '', sort_order: categories.length + 1, active: true })
               setIsCatModalOpen(true)
             }}
-            className="elera-btn-secondary min-h-11 gap-1.5 px-3.5 text-xs"
+            className="elera-btn-secondary"
           >
             <FolderKanban className="w-3.5 h-3.5" />
             <span>Danh mục ({categories.length})</span>
           </button>
-          <Link
-            to="/admin/menu-intelligence"
-            className="elera-btn-secondary min-h-11 gap-1.5 px-3 text-xs"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#3e6300]" />
-            <span>Hồ sơ món</span>
-          </Link>
-        </div>
-      </div>
+      </AdminPageHeader>
 
       {loadError && (
         <div
           role="alert"
-          className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800"
+          className="bg-rose-50 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -551,23 +515,9 @@ export const AdminMenuPage: FC = () => {
         </div>
       )}
 
-      <dl className="grid grid-cols-3 divide-x divide-[#e2e3e3] rounded-2xl border border-[#e2e3e3] bg-white py-3">
-        {[
-          { label: 'Tổng số món', value: stats.total },
-          { label: 'Hiển thị', value: stats.published },
-          { label: 'Đang bán', value: stats.serving },
-        ].map(({ label, value }) => (
-          <div key={label} className="min-w-0 px-3">
-            <dt className="text-xs font-medium text-[#5c5e63]">{label}</dt>
-            <dd className="mt-0.5 text-xl font-bold tabular-nums text-[#171a17]">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="bg-white border border-[#e2e3e3] rounded-2xl p-4 shadow-2xs space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[#787979] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="space-y-3">
+        <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-(--muted) absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -581,15 +531,44 @@ export const AdminMenuPage: FC = () => {
                 type="button"
                 aria-label="Xóa tìm kiếm món"
                 onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-[#5c5e63]"
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-(--ink-secondary)"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-wrap gap-1.5">
+        <div className="admin-chip-row" role="group" aria-label="Lọc danh mục">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('all')}
+            aria-pressed={selectedCategory === 'all'}
+            className={`elera-filter-chip ${selectedCategory === 'all' ? 'selected' : ''}`}
+          >
+            Tất cả danh mục ({menuItems.length})
+          </button>
+          {categories.map((cat) => {
+            const count = categoryCounts.get(cat.id) || 0
+            const active = selectedCategory === cat.id
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                aria-pressed={active}
+                className={`elera-filter-chip ${active ? 'selected' : ''}`}
+              >
+                <span>{cat.name}</span>
+                {!cat.active && <span className="text-xs opacity-75">(Ẩn)</span>}
+                <span className="text-[13px] opacity-75">
+                  {count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <AdminMoreFilters active={availabilityFilter !== 'all' || pricingFilter !== 'all'}>
+            <div className="admin-chip-row" role="group" aria-label="Lọc tình trạng món">
               {(
                 [
                   ['all', 'Tất cả'],
@@ -603,7 +582,7 @@ export const AdminMenuPage: FC = () => {
                   type="button"
                   onClick={() => setAvailabilityFilter(val)}
                   aria-pressed={availabilityFilter === val}
-                  className={`elera-pill-scope min-h-11 ${availabilityFilter === val ? 'selected' : ''}`}
+                  className={`elera-filter-chip ${availabilityFilter === val ? 'selected' : ''}`}
                 >
                   {label}
                 </button>
@@ -621,53 +600,13 @@ export const AdminMenuPage: FC = () => {
               <option value="range">Theo khung giá</option>
               <option value="market">Thời giá / Chưa niêm yết</option>
             </select>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Lọc danh mục">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            aria-pressed={selectedCategory === 'all'}
-            className={`min-h-11 shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
-              selectedCategory === 'all'
-                ? 'bg-[#2b2e2c] text-white'
-                : 'bg-[#f6f5f3] text-[#5c5e63] hover:bg-[#edece9]'
-            }`}
-          >
-            Tất cả danh mục ({menuItems.length})
-          </button>
-          {categories.map((cat) => {
-            const count = categoryCounts.get(cat.id) || 0
-            const active = selectedCategory === cat.id
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                aria-pressed={active}
-                className={`min-h-11 shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition inline-flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-[#2b2e2c] text-white'
-                    : 'bg-[#f6f5f3] text-[#5c5e63] hover:bg-[#edece9]'
-                }`}
-              >
-                <span>{cat.name}</span>
-                {!cat.active && <span className="text-[10px] opacity-75">(Ẩn)</span>}
-                <span className={`text-[10px] font-mono ${active ? 'text-white/80' : 'text-[#8a8f89]'}`}>
-                  {count}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+        </AdminMoreFilters>
       </div>
 
-      <div className="bg-white border border-[#e2e3e3] rounded-2xl shadow-sm overflow-hidden">
-        <div className="px-4 py-2.5 bg-[#faf9f7] border-b border-[#e2e3e3] flex items-center justify-between text-xs text-[#5c5e63]">
+      <section className="space-y-3">
+        <div className="flex min-h-11 items-center justify-between text-sm text-(--muted)">
           <span>
-            Hiển thị <strong className="text-[#171a17] font-mono">{filteredItems.length}</strong> /{' '}
-            <span className="font-mono">{menuItems.length}</span> món ăn
+            {filteredItems.length} món
           </span>
           {(selectedCategory !== 'all' ||
             availabilityFilter !== 'all' ||
@@ -681,7 +620,7 @@ export const AdminMenuPage: FC = () => {
                 setPricingFilter('all')
                 setSearchQuery('')
               }}
-              className="text-xs font-semibold text-[#171a17] hover:underline"
+              className="elera-btn-quiet"
             >
               Xóa bộ lọc
             </button>
@@ -689,98 +628,49 @@ export const AdminMenuPage: FC = () => {
         </div>
 
         {filteredItems.length === 0 ? (
-          <div className="py-16 text-center px-4">
-            <div className="w-11 h-11 rounded-2xl bg-[#f6f5f3] border border-[#e2e3e3] flex items-center justify-center mx-auto mb-3 text-[#787979]">
-              <Utensils className="w-5 h-5" />
-            </div>
-            <p className="text-sm font-semibold text-[#171a17]">
-              Không tìm thấy món ăn nào phù hợp
-            </p>
-            <p className="text-xs text-[#787979] mt-1">
-              Thử đổi từ khóa tìm kiếm, danh mục hoặc thêm món mới vào thực đơn.
-            </p>
+          <div className="admin-panel">
+            <AdminEmpty title="Không tìm thấy món ăn nào phù hợp" hint="Thử đổi từ khóa tìm kiếm, danh mục hoặc thêm món mới vào thực đơn." />
           </div>
         ) : (
-          <ul aria-label="Danh sách món ăn" className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
+          <ul aria-label="Danh sách món ăn" className="admin-panel admin-rows">
             {filteredItems.map((item) => {
               const price = formatAdminMenuPrice(item)
               const imageUrl = sanitizeSafeImageUrl(item.image_path)
-              const category = item.category_name || categories.find((entry) => entry.id === item.category_id)?.name || 'Danh mục'
-              const StockIcon = item.available ? CheckCircle2 : XCircle
-              const VisibilityIcon = item.published ? EyeOff : Eye
               const isBusy = togglingId !== null
               return (
-                <li key={item.id} className="flex min-w-0 flex-col rounded-xl border border-[#e2e3e3] bg-white p-3">
-                  <div className="flex items-start gap-3">
-                    {imageUrl ? (
-                      <img src={imageUrl} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10" />
-                    ) : (
-                      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#f6f5f3] text-[#656a65]">
-                        <Utensils size={17} aria-hidden="true" />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-[#5c5e63] break-words">{category}</p>
-                      <h2 className="text-sm font-bold text-[#171a17] break-words">{item.name}</h2>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#171a17]">{price.primary}</p>
+                <li key={item.id} className="admin-row">
+                  {imageUrl ? (
+                    <img src={imageUrl} alt="" loading="lazy" className="size-12 shrink-0 rounded-lg object-cover max-sm:hidden" />
+                  ) : (
+                    <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-(--sunken) text-(--muted) max-sm:hidden">
+                      <Utensils size={18} aria-hidden="true" />
                     </div>
-                  </div>
-                  {(item.description || item.serving_size) && (
-                    <p className="mt-2 line-clamp-2 break-words text-xs text-[#5c5e63]">
-                      {[item.serving_size, item.description].filter(Boolean).join(' · ')}
-                    </p>
                   )}
-                  <div className="mt-2 mb-3 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                    {item.allow_dine_in && <span className="rounded-md bg-[#f0f5ea] px-2 py-1 text-[#355729]">Tại bàn</span>}
-                    {item.allow_delivery && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-800">Giao / Mang đi</span>}
-                    {item.is_signature && <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-amber-800"><Star size={12} aria-hidden="true" /> Đặc sản</span>}
-                    {item.is_bestseller && <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-1 text-orange-800"><Flame size={12} aria-hidden="true" /> Bán chạy</span>}
-                    {!isAdminMenuItemVisible(item) && (
-                      <span className="rounded-md bg-stone-200 px-2 py-1 text-stone-800">
-                        {item.published ? 'Danh mục đang ẩn' : 'Đang ẩn'}
-                      </span>
-                    )}
+                  <div className="admin-row-main">
+                    <h2 className="admin-row-title">{item.name}</h2>
+                    <p className="admin-row-meta">{price.primary}</p>
+                    {!item.available && <p className="admin-row-meta !text-(--danger) sm:hidden" aria-hidden="true">Hết món</p>}
+                    {!isAdminMenuItemVisible(item) && <p className="admin-row-meta !text-(--warning)">{item.published ? 'Danh mục đang ẩn' : 'Đang ẩn'}</p>}
                   </div>
-                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[#e2e3e3] pt-2.5">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleQuickToggleField(item, 'available')}
-                      aria-label={`${item.available ? 'Còn món' : 'Hết món'}: ${item.name}`}
-                      aria-pressed={item.available}
-                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
-                        item.available ? 'border-[#c4e899] bg-[#e4f7c6] text-[#2c4700]' : 'border-rose-200 bg-rose-50 text-rose-800'
-                      }`}
-                    >
-                      <StockIcon size={15} aria-hidden="true" />
-                      {item.available ? 'Còn món' : 'Hết món'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleQuickToggleField(item, 'published')}
-                      aria-label={`${item.published ? 'Ẩn' : 'Hiện'} món: ${item.name}`}
-                      className="elera-btn-secondary min-h-11 gap-1.5 px-2.5 text-xs"
-                    >
-                      <VisibilityIcon size={15} aria-hidden="true" />
-                      {item.published ? 'Ẩn món' : 'Hiện món'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleOpenEdit(item)}
-                      aria-label={`Sửa món: ${item.name}`}
-                      className="elera-btn-secondary ml-auto min-h-11 gap-1.5 px-2.5 text-xs"
-                    >
-                      <Edit2 size={14} aria-hidden="true" /> Sửa
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleToggleAvailable(item)}
+                    aria-label={`${item.available ? 'Còn món' : 'Hết món'}: ${item.name}`}
+                    aria-pressed={item.available}
+                    className="admin-switch"
+                  >
+                    <span className="max-sm:sr-only">{item.available ? 'Còn món' : 'Hết món'}</span>
+                  </button>
+                  <button type="button" disabled={isBusy} onClick={() => handleOpenEdit(item)} aria-label={`Sửa món: ${item.name}`} className="elera-btn-secondary !px-3">
+                    Sửa
+                  </button>
                 </li>
               )
             })}
           </ul>
         )}
-      </div>
+      </section>
 
         <Dialog
           isOpen={isDishModalOpen}
@@ -793,12 +683,12 @@ export const AdminMenuPage: FC = () => {
             onSubmit={handleSaveDish}
             className="flex max-h-[calc(100dvh-2rem)] flex-col"
           >
-            <div className="px-5 py-4 border-b border-[#e2e3e3] bg-[#faf9f7] flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-(--stroke) bg-(--sunken) flex items-center justify-between shrink-0">
               <div className="min-w-0">
-                <h2 className="break-words text-base font-bold text-[#171a17]">
+                <h2 className="break-words text-base font-semibold text-(--ink)">
                   {editingItem ? `Chỉnh sửa món: ${editingItem.name}` : 'Thêm món ăn mới'}
                 </h2>
-                <p className="text-[11px] text-[#787979]">
+                <p className="text-xs text-(--muted)">
                   {editingItem
                     ? `Phiên bản hiện tại v${editingItem.version} · Cập nhật đồng bộ thời gian thực`
                     : 'Món mới sẽ xuất hiện ngay trên POS và thực đơn sau khi lưu'}
@@ -819,7 +709,7 @@ export const AdminMenuPage: FC = () => {
               {modalError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2"
+                  className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700 flex items-center gap-2"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{modalError}</span>
@@ -889,13 +779,13 @@ export const AdminMenuPage: FC = () => {
                     step={1}
                     value={form.price_vnd}
                     onChange={(e) => setForm({ ...form, price_vnd: Number(e.target.value) })}
-                    className="elera-input w-full font-mono"
+                    className="elera-input w-full tabular-nums"
                   />
                 </label>
               )}
 
               {form.pricing_mode === 'range' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 bg-(--sunken) rounded-[10px]">
                   <label className="block">
                     <span className="elera-label">Giá tối thiểu (VNĐ) *</span>
                     <input
@@ -905,7 +795,7 @@ export const AdminMenuPage: FC = () => {
                       step={1}
                       value={form.price_min}
                       onChange={(e) => setForm({ ...form, price_min: Number(e.target.value) })}
-                      className="elera-input w-full font-mono bg-white"
+                      className="elera-input w-full tabular-nums bg-white"
                     />
                   </label>
                   <label className="block">
@@ -917,10 +807,10 @@ export const AdminMenuPage: FC = () => {
                       step={1}
                       value={form.price_max}
                       onChange={(e) => setForm({ ...form, price_max: Number(e.target.value) })}
-                      className="elera-input w-full font-mono bg-white"
+                      className="elera-input w-full tabular-nums bg-white"
                     />
                   </label>
-                  <p className="sm:col-span-2 text-[11px] text-[#787979]">
+                  <p className="sm:col-span-2 text-xs text-(--muted)">
                     Khách và thu ngân có thể chọn khẩu phần theo nấc 5.000đ / 10.000đ trong khoảng này.
                   </p>
                 </div>
@@ -979,9 +869,9 @@ export const AdminMenuPage: FC = () => {
                 </label>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3] space-y-2.5">
+              <div className="p-3.5 bg-(--sunken) rounded-[10px] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#171a17]">Hình ảnh món ăn</span>
+                  <span className="text-xs font-semibold text-(--ink)">Hình ảnh món ăn</span>
                   <button
                     type="button"
                     disabled={isUploadingImage || isSavingDish}
@@ -1005,7 +895,7 @@ export const AdminMenuPage: FC = () => {
                     <img
                       src={sanitizeSafeImageUrl(form.image_path)!}
                       alt="Xem trước"
-                      className="w-12 h-12 rounded-xl object-cover border border-[#e2e3e3] bg-white shrink-0"
+                      className="w-12 h-12 rounded-xl object-cover border border-(--stroke) bg-white shrink-0"
                     />
                   )}
                   <input
@@ -1043,14 +933,14 @@ export const AdminMenuPage: FC = () => {
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex items-center justify-between p-2.5 rounded-xl border border-[#e2e3e3] hover:bg-[#faf9f7] cursor-pointer"
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-(--stroke) hover:bg-(--sunken) cursor-pointer"
                   >
-                    <span className="font-medium text-[#171a17]">{label}</span>
+                    <span className="font-medium text-(--ink)">{label}</span>
                     <input
                       type="checkbox"
                       checked={form[key]}
                       onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#2b2e2c]"
+                      className="w-4 h-4 rounded accent-(--accent)"
                     />
                   </label>
                 ))}
@@ -1062,11 +952,11 @@ export const AdminMenuPage: FC = () => {
                 <p>Ẩn “{editingItem.name}” khỏi thực đơn khách?</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" disabled={isSavingDish} onClick={() => setConfirmArchiveDish(false)} className="elera-btn-secondary min-h-11 px-3 text-xs">Giữ món</button>
-                  <button type="button" disabled={isSavingDish} onClick={() => void handleArchiveDish(editingItem)} className="min-h-11 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white">Xác nhận lưu trữ</button>
+                  <button type="button" disabled={isSavingDish} onClick={() => void handleArchiveDish(editingItem)} className="elera-btn-danger">Xác nhận lưu trữ</button>
                 </div>
               </div>
             )}
-            <div className="px-4 py-3 border-t border-[#e2e3e3] bg-[#faf9f7] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3 border-t border-(--stroke) bg-(--sunken) flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div>
                 {editingItem && editingItem.published && (
                   <button
@@ -1095,7 +985,7 @@ export const AdminMenuPage: FC = () => {
                 <button
                   type="submit"
                   disabled={isSavingDish || isUploadingImage || confirmArchiveDish}
-                  className="elera-btn-primary min-h-11 px-4 text-xs shadow-xs"
+                  className="elera-btn-primary min-h-11 px-4 text-xs"
                 >
                   {isSavingDish ? 'Đang lưu...' : editingItem ? 'Lưu thay đổi' : 'Tạo món ăn'}
                 </button>
@@ -1112,12 +1002,12 @@ export const AdminMenuPage: FC = () => {
           className="!max-w-xl"
         >
           <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-            <div className="px-5 py-4 border-b border-[#e2e3e3] bg-[#faf9f7] flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-(--stroke) bg-(--sunken) flex items-center justify-between shrink-0">
               <div>
-                <h2 id="cat-modal-title" className="text-base font-bold text-[#171a17]">
+                <h2 id="cat-modal-title" className="text-base font-semibold text-(--ink)">
                   Quản lý Danh mục Thực đơn
                 </h2>
-                <p className="text-[11px] text-[#787979]">
+                <p className="text-xs text-(--muted)">
                   Sắp xếp thứ tự hiển thị và bật/tắt nhóm món trên thực đơn
                 </p>
               </div>
@@ -1136,7 +1026,7 @@ export const AdminMenuPage: FC = () => {
               {catError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2"
+                  className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700 flex items-center gap-2"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{catError}</span>
@@ -1145,9 +1035,9 @@ export const AdminMenuPage: FC = () => {
 
               <form
                 onSubmit={handleSaveCategory}
-                className="p-3.5 rounded-xl bg-[#faf9f7] border border-[#e2e3e3] space-y-3"
+                className="p-3.5 bg-(--sunken) rounded-[10px] space-y-3"
               >
-                <div className="text-xs font-bold text-[#171a17]">
+                <div className="text-xs font-semibold text-(--ink)">
                   {editingCat ? `Sửa danh mục: ${editingCat.name}` : 'Thêm danh mục mới'}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1168,16 +1058,16 @@ export const AdminMenuPage: FC = () => {
                     onChange={(e) => setCatForm({ ...catForm, sort_order: Number(e.target.value) })}
                     placeholder="Thứ tự"
                     aria-label="Thứ tự hiển thị"
-                    className="elera-input bg-white font-mono"
+                    className="elera-input bg-white tabular-nums"
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#171a17] cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-(--ink) cursor-pointer">
                     <input
                       type="checkbox"
                       checked={catForm.active}
                       onChange={(e) => setCatForm({ ...catForm, active: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#2b2e2c]"
+                      className="w-4 h-4 rounded accent-(--accent)"
                     />
                     <span>Đang hoạt động (Hiển thị trên menu)</span>
                   </label>
@@ -1205,7 +1095,7 @@ export const AdminMenuPage: FC = () => {
                 </div>
               </form>
 
-              <div className="divide-y divide-[#e2e3e3] border border-[#e2e3e3] rounded-xl overflow-hidden">
+              <div className="divide-y divide-(--stroke) border border-(--stroke) rounded-xl overflow-hidden">
                 {categories.map((cat) => {
                   const count = categoryCounts.get(cat.id) || 0
                   return (
@@ -1215,16 +1105,16 @@ export const AdminMenuPage: FC = () => {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-semibold text-[#171a17] flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-[#8a8f89]">#{cat.sort_order}</span>
+                        <div className="font-semibold text-(--ink) flex items-center gap-2">
+                          <span className="tabular-nums text-xs text-(--muted)">#{cat.sort_order}</span>
                           <span className="min-w-0 break-words">{cat.name}</span>
                           {!cat.active && (
-                            <span className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-xs">
                               Đã ẩn
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-[#787979]">{count} món liên kết</span>
+                        <span className="text-xs text-(--muted)">{count} món liên kết</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1261,7 +1151,7 @@ export const AdminMenuPage: FC = () => {
                           <p>{count > 0 ? `Ẩn danh mục và các món thuộc “${cat.name}” khỏi thực đơn khách?` : `Xóa danh mục trống “${cat.name}”?`}</p>
                           <div className="mt-2 flex flex-wrap gap-2">
                             <button type="button" disabled={isSavingCat} onClick={() => setConfirmCategory(null)} className="elera-btn-secondary min-h-11 px-3 text-xs">Giữ danh mục</button>
-                            <button type="button" disabled={isSavingCat} onClick={() => void handleDeleteOrArchiveCategory(cat)} className="min-h-11 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white">Xác nhận {count > 0 ? 'ẩn' : 'xóa'}</button>
+                            <button type="button" disabled={isSavingCat} onClick={() => void handleDeleteOrArchiveCategory(cat)} className="elera-btn-danger">Xác nhận {count > 0 ? 'ẩn' : 'xóa'}</button>
                           </div>
                         </div>
                       )}

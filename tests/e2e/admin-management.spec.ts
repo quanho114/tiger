@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-09T23:30:00Z'))
   await page.addInitScript((id) => {
     const user = { id, email: 'owner@example.test', role: 'authenticated' }
-    localStorage.setItem('tiger345_auth_token', JSON.stringify({
+    localStorage.setItem('tiger345_admin_auth_token', JSON.stringify({
       access_token: 'mock-local-access-token', refresh_token: 'mock-local-refresh-token',
       expires_at: Math.floor(Date.now() / 1000) + 3600, user,
     }))
@@ -182,6 +182,7 @@ test('management invoices fetches all pages, filters, exports, and prints with m
   const list = page.getByRole('list', { name: 'Danh sách hóa đơn' })
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await expectNoPageOverflow(page)
+  await page.getByText('Lọc thêm', { exact: true }).click()
   await page.getByLabel('Hình thức', { exact: true }).selectOption('takeaway')
   await page.getByLabel('Thanh toán', { exact: true }).selectOption('bank_transfer')
   await expect(list).toContainText('HD-002')

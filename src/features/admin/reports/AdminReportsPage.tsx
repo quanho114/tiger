@@ -2,6 +2,7 @@ import { useEffect, useState, type FC } from 'react'
 import { Download } from 'lucide-react'
 import { adminApi } from '@/shared/lib/api/client'
 import { useAdmin } from '../layout/AdminContext'
+import { AdminEmpty, AdminPageHeader } from '../components/AdminCard'
 import { AdminLoading } from '../components/AdminLoading'
 import { downloadCsv } from '../utils/downloadCsv'
 
@@ -37,60 +38,73 @@ export const AdminReportsPage: FC = () => {
     })
     return () => { active = false }
   }, [range, refreshKey])
+  const peak = Math.max(1, ...(data?.daily.map(d => d.revenue) ?? []))
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Báo cáo & doanh thu</h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-600">Theo ngày thanh toán, giờ Việt Nam. Thực thu đã trừ hoàn tiền và điều chỉnh.</p>
-        </div>
+      <AdminPageHeader title="Báo cáo & doanh thu" description="Theo ngày thanh toán, giờ Việt Nam. Thực thu đã trừ hoàn tiền và điều chỉnh.">
         <button type="button" className="elera-btn-secondary min-h-11" disabled={!data || !data.daily.length} onClick={() => data && downloadCsv('bao-cao.csv', [['Ngày', 'Thực thu'], ...data.daily.map(d => [d.day, d.revenue])])}>
           <Download size={16} /> Xuất CSV
         </button>
-      </div>
-      <div role="group" aria-label="Khoảng thời gian báo cáo" className="grid max-w-sm grid-cols-3 gap-2">
+      </AdminPageHeader>
+      <div role="group" aria-label="Khoảng thời gian báo cáo" className="elera-scope-tabs sm:max-w-sm">
         {ranges.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)}
-            className={`${range === value ? 'elera-btn-primary' : 'elera-btn-secondary'} min-h-11`}>{label}</button>
+            className={`elera-pill-scope ${range === value ? 'selected' : ''}`}>{label}</button>
         ))}
       </div>
-      {error ? <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+      {error ? <div role="alert" className="space-y-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-800">
         <p>{error}</p><button type="button" className="elera-btn-secondary min-h-11" onClick={triggerRefresh}>Thử lại</button>
       </div> : !data ? <AdminLoading variant="block" label="Đang tải báo cáo..." /> : <>
-        <dl aria-label="Tóm tắt thanh toán" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <dl aria-label="Tóm tắt thanh toán" className="admin-metrics [--metric-columns:3]">
           {[
             ['Thực thu', money(data.net_revenue)], ['Tiền nhận', money(data.received)],
             ['Hoàn tiền / Điều chỉnh', money(data.reversed)], ['Lượt thanh toán', data.payment_count],
             ['Tiền mặt (ròng)', money(data.cash)], ['Chuyển khoản (ròng)', money(data.bank_transfer)],
-          ].map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-            <dt className="text-xs text-slate-600">{label}</dt><dd className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl">{value}</dd>
+          ].map(([label, value], index) => <div key={label} className={index === 0 ? 'admin-metric-lead' : index === 5 ? 'max-md:col-span-2' : ''}>
+            <dt className="admin-metric-label">{label}</dt><dd className="admin-metric-value">{value}</dd>
           </div>)}
         </dl>
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <h2 className="font-semibold mb-4">Thực thu theo ngày</h2>
-          {data.daily.length === 0 ? <p className="text-slate-500 text-sm">Chưa có giao dịch thanh toán trong khoảng thời gian này.</p> :
-            <table className="w-full text-sm"><thead><tr><th scope="col" className="text-left p-2">Ngày</th><th scope="col" className="text-right p-2">Thực thu</th></tr></thead>
-              <tbody>{data.daily.map(d => <tr key={d.day} className="border-t border-slate-100"><td className="p-2">{d.day}</td><td className="text-right p-2 tabular-nums">{money(d.revenue)}</td></tr>)}</tbody>
-            </table>}
+        <section className="admin-panel">
+          <div className="admin-panel-head"><h2>Thực thu theo ngày</h2></div>
+          {data.daily.length === 0 ? <AdminEmpty title="Chưa có giao dịch" hint="Chưa có giao dịch thanh toán trong khoảng thời gian này." /> :
+            <div className="admin-panel-body">
+              <table className="w-full text-sm">
+                <thead><tr><th scope="col" className="pb-2 text-left">Ngày</th><th scope="col" className="hidden w-1/2 sm:table-cell" aria-hidden="true" /><th scope="col" className="pb-2 text-right">Thực thu</th></tr></thead>
+                <tbody>{data.daily.map(d => <tr key={d.day} className="border-t border-(--stroke)">
+                  <td className="py-3 text-(--ink-secondary)">{d.day}</td>
+                  <td className="hidden px-4 sm:table-cell" aria-hidden="true">
+                    <span className="block h-2 rounded-r-full bg-(--accent)" style={{ width: `${Math.max(0, d.revenue / peak) * 100}%` }} />
+                  </td>
+                  <td className="py-3 text-right font-semibold">{money(d.revenue)}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
         </section>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {Boolean(data.by_order_type?.length) && <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-3 font-semibold">Đơn đã thanh toán theo kênh</h2>
-            <ul className="divide-y divide-slate-100">
-              {data.by_order_type?.map(row => <li key={row.order_type} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                <span>{orderTypeLabel[row.order_type] || row.order_type} <span className="text-xs text-slate-600">· {row.order_count} đơn</span></span>
-                <span className="font-semibold tabular-nums">{money(row.revenue_vnd)}</span>
+        <div className="grid items-start gap-5 md:grid-cols-2">
+          {Boolean(data.by_order_type?.length) && <section className="admin-panel">
+            <div className="admin-panel-head"><h2>Đơn đã thanh toán theo kênh</h2></div>
+            <ul className="admin-rows">
+              {data.by_order_type?.map(row => <li key={row.order_type} className="admin-row">
+                <div className="admin-row-main">
+                  <p className="admin-row-title">{orderTypeLabel[row.order_type] || row.order_type}</p>
+                  <p className="admin-row-meta">{row.order_count} đơn</p>
+                </div>
+                <span className="text-[15px] font-semibold">{money(row.revenue_vnd)}</span>
               </li>)}
             </ul>
           </section>}
-          {Boolean(data.top_items?.length) && <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-3 font-semibold">Món bán nhiều</h2>
-            <ul className="divide-y divide-slate-100">
-              {data.top_items?.map(row => <li key={row.item_name} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                <span className="min-w-0 break-words">{row.item_name} <span className="text-xs text-slate-600">· {row.quantity_sold} phần</span></span>
-                <span className="font-semibold tabular-nums">{money(row.revenue_vnd)}</span>
+          {Boolean(data.top_items?.length) && <section className="admin-panel">
+            <div className="admin-panel-head"><h2>Món bán nhiều</h2></div>
+            <ol className="admin-rows">
+              {data.top_items?.map((row, index) => <li key={row.item_name} className="admin-row">
+                <span className="w-4 shrink-0 text-sm text-(--muted)" aria-hidden="true">{index + 1}</span>
+                <div className="admin-row-main">
+                  <p className="admin-row-title">{row.item_name}</p>
+                  <p className="admin-row-meta">{row.quantity_sold} phần</p>
+                </div>
+                <span className="text-[15px] font-semibold">{money(row.revenue_vnd)}</span>
               </li>)}
-            </ul>
+            </ol>
           </section>}
         </div>
       </>}

@@ -15,13 +15,13 @@ interface Props {
 function Row({ label, current, suggested }: { label: string; current: string; suggested: string }) {
   const changed = current !== suggested
   return (
-    <div className="grid grid-cols-3 gap-2 border-b border-[#f0f1f0] py-2 text-sm last:border-0">
-      <span className="font-semibold text-[#5c5e5c]">{label}</span>
-      <span className="text-[#787979]">{current || '—'}</span>
-      <span className={changed ? 'font-semibold text-[#171a17]' : 'text-[#787979]'}>
+    <div className="grid grid-cols-3 gap-2 border-b border-(--stroke) py-2 text-sm last:border-0">
+      <span className="font-semibold text-(--ink-secondary)">{label}</span>
+      <span className="text-(--muted)">{current || '—'}</span>
+      <span className={changed ? 'font-semibold text-(--ink)' : 'text-(--muted)'}>
         {suggested || '—'}
         {changed && (
-          <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+          <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-800">
             MỚI
           </span>
         )}
@@ -115,13 +115,13 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
       : ''
 
   return (
-    <div className="rounded-xl border border-[#e2e3e3] bg-white p-4">
+    <div className="admin-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-[#171a17]">Gợi ý AI cho “{itemName}”</h3>
+        <h3 className="text-sm font-semibold text-(--ink)">Gợi ý AI cho “{itemName}”</h3>
         <div className="flex gap-2">
           <button
             type="button"
-            className="min-h-11 rounded-lg border border-[#e2e3e3] px-3 py-1.5 text-xs font-semibold"
+            className="elera-btn-secondary"
             disabled={isWorking}
             onClick={() => void refresh()}
           >
@@ -129,7 +129,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
           </button>
           <button
             type="button"
-            className="min-h-11 rounded-lg bg-[#2b2e2c] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            className="elera-btn-primary"
             disabled={isWorking}
             onClick={() => void generate()}
           >
@@ -141,7 +141,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
       {drafts.length > 1 && (
         <select
           aria-label="Chọn bản nháp"
-          className="mt-3 min-h-11 w-full rounded-lg border border-[#e2e3e3] px-2 py-1.5 text-sm"
+          className="elera-input mt-3 w-full"
           value={activeId ?? ''}
           onChange={(e) => setActiveId(e.target.value)}
         >
@@ -155,7 +155,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
 
       {payload && (
         <div className="mt-3">
-          <div className="grid grid-cols-3 gap-2 pb-1 text-[11px] font-bold uppercase text-[#787979]">
+          <div className="grid grid-cols-3 gap-2 pb-1 text-xs font-semibold uppercase text-(--muted)">
             <span>Trường</span>
             <span>Hiện tại</span>
             <span>AI gợi ý</span>
@@ -169,12 +169,12 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
           />
           <Row label="Thẻ vị" current={current.taste} suggested={(payload.taste_tags ?? []).join(', ')} />
           <Row label="Ghép món" current={current.pairing} suggested={(payload.pairing_names ?? []).join(', ')} />
-          <div className="grid grid-cols-3 gap-2 border-b border-[#f0f1f0] py-2 text-sm">
-            <span className="font-semibold text-[#5c5e5c]">Dị ứng có thể</span>
-            <span className="text-[#787979]">—</span>
+          <div className="grid grid-cols-3 gap-2 border-b border-(--stroke) py-2 text-sm">
+            <span className="font-semibold text-(--ink-secondary)">Dị ứng có thể</span>
+            <span className="text-(--muted)">—</span>
             <span>
               {(payload.possible_allergens_for_review ?? []).join(', ') || '—'}
-              <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+              <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
                 CHỈ XEM XÉT
               </span>
             </span>
@@ -195,13 +195,13 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
             </label>
           </div>
 
-          <p className="mt-3 text-xs text-[#5c5e5c]">
+          <p className="mt-3 text-xs text-(--ink-secondary)">
             Lưu các chỉnh sửa đang làm ở phần đã chọn trước khi áp dụng gợi ý.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              className="min-h-11 rounded-lg bg-[#2b2e2c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="elera-btn-primary"
               disabled={isWorking}
               onClick={() => void accept()}
             >
@@ -209,7 +209,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
             </button>
             <button
               type="button"
-              className="min-h-11 rounded-lg border border-[#e2e3e3] px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              className="elera-btn-secondary"
               disabled={isWorking}
               onClick={() => void reject()}
             >
@@ -221,7 +221,7 @@ export function DraftReview({ itemId, itemName, current, onApplied, notify }: Pr
 
       {lastResult && (
         <div className="mt-3 rounded-lg bg-green-50 p-3 text-xs text-green-900">
-          <p className="font-bold">Kết quả áp dụng</p>
+          <p className="font-semibold">Kết quả áp dụng</p>
           <ul className="mt-1 list-disc pl-4">
             <li>Khẩu phần: {lastResult.appliedServing ? 'đã áp dụng' : 'bỏ qua'}</li>
             <li>Vị & ghép món: {lastResult.appliedTaste ? 'đã áp dụng' : 'bỏ qua'}</li>

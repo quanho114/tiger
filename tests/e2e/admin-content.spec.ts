@@ -229,7 +229,7 @@ test.describe('Tiger 345 Admin Content, Settings, Storage & QR E2E (Task T13, In
           role: 'authenticated',
         },
       }
-      window.localStorage.setItem('tiger345_auth_token', JSON.stringify(mockSession))
+      window.localStorage.setItem('tiger345_admin_auth_token', JSON.stringify(mockSession))
     })
 
     // Mock Supabase Auth & Admin Profile
@@ -400,6 +400,7 @@ test.describe('Tiger 345 Admin Content, Settings, Storage & QR E2E (Task T13, In
     await expect(page.getByText('Bàn Sân Vườn 01')).toBeVisible()
 
     // Verify QR actions exist
+    await page.getByRole('button', { name: /^Tùy chọn/ }).click()
     const rotateButton = page.getByRole('button', { name: /Đổi mã QR/i })
     await expect(rotateButton).toBeVisible()
     await rotateButton.click()
