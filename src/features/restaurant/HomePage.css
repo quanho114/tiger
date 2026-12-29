@@ -563,7 +563,9 @@
 .home-visit-directions { border: 1px solid #fffdf966; }
 .home-visit-contact { display: flex; flex-wrap: wrap; column-gap: 22px; margin-top: 8px; }
 .home-visit-contact a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12px; text-underline-offset: 4px; }
-.home-visit-contact svg { flex-shrink: 0; color: var(--tet-gold); }
+.home-visit-contact svg { flex-shrink: 0; }
+.home-visit-contact .visit-phone { color: #4ade80; }
+.home-visit-contact .visit-facebook { color: #1877f2; background: white; border-radius: 50%; }
 
 .home-content a:focus-visible { outline: 2px solid var(--home-content-ink); outline-offset: 5px; }
 .home-visit a:focus-visible { outline-color: var(--tet-gold); }

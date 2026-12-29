@@ -1,6 +1,7 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useCart } from '@/features/cart';
 import { useAuth } from '@/features/auth';
+import { useTabLens } from './useTabLens';
 import './MobileBottomNav.css';
 
 type TabIconName = 'home' | 'menu' | 'cart' | 'reservation' | 'account';
@@ -47,16 +48,24 @@ function TabIcon({ name, active }: { name: TabIconName; active: boolean }) {
 export function MobileBottomNav() {
   const { totalCount, isCartOpen } = useCart();
   const { role, user, isLoading } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const locationParent = /^\/location\/*$/.test(pathname)
+    ? (state?.locationParent ?? 'account') : null;
   const cartActive = pathname === '/cart' || isCartOpen;
-  const reservationActive = !isCartOpen && /^\/reservations?\/*$/.test(pathname);
-  const accountActive = !isCartOpen && (pathname === '/login' || pathname === '/account' || pathname.startsWith('/account/'));
+  const reservationActive = !isCartOpen && (locationParent === 'reservation' || /^\/reservations?\/*$/.test(pathname));
+  const accountActive = !isCartOpen && (locationParent === 'account' || pathname === '/login' || pathname === '/account' || pathname.startsWith('/account/'));
   const menuActive = !isCartOpen && (pathname === '/menu' || pathname === '/thuc-don');
 
-  const homeActive = pathname === '/' && !isCartOpen;
+  const homeActive = (locationParent === 'home' || pathname === '/') && !isCartOpen;
+
+  const active = [homeActive, menuActive, cartActive, reservationActive, accountActive].indexOf(true);
+  const nav = useTabLens(active);
 
   return (
-    <nav aria-label="Điều hướng chính trên điện thoại" className="tiger-bottom-nav">
+    <nav ref={nav} onDragStart={event => event.preventDefault()} aria-label="Điều hướng chính trên điện thoại" className="tiger-bottom-nav">
+      <span className="tiger-bottom-nav__track" aria-hidden="true" hidden={active < 0}>
+        <span className="tiger-bottom-nav__lens" />
+      </span>
       <NavLink to="/" end className="tiger-bottom-nav__item" data-active={homeActive}>
         <span className="tiger-bottom-nav__icon"><TabIcon name="home" active={homeActive} /></span>
         <span>Trang chủ</span>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FC } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   MapPin,
   Phone,
@@ -14,12 +14,17 @@ import {
   Copy,
   Check,
   Map as MapIcon,
+  ArrowLeft,
   ArrowRight
 } from 'lucide-react';
 import { useCatalog } from '@/features/catalog';
 import { getSiteInfo } from '@/features/restaurant/site';
 
 export const LocationPage: FC = () => {
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const parent = state?.locationParent;
+  const backLabel = parent === 'reservation' ? 'Đặt bàn' : parent === 'home' ? 'Trang chủ' : 'Tài khoản';
   const { settings } = useCatalog();
   const site = getSiteInfo(settings);
   const [copied, setCopied] = useState(false);
@@ -37,46 +42,23 @@ export const LocationPage: FC = () => {
   };
 
   return (
-    <div className="pt-24 pb-20 md:pt-32 md:pb-28 bg-[#fbf9f6] min-h-screen">
+    <div className="pt-16 pb-6 md:pt-24 bg-[#fbf9f6] min-h-screen">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10">
 
-        {/* ========================================================================= */}
-        {/* PAGE HEADER */}
-        {/* ========================================================================= */}
-        <div className="max-w-2xl mb-10 pb-6 border-b border-[#d2b68c]/30">
-          <div className="flex items-center gap-2.5 mb-2.5">
-            <span className="font-['Be_Vietnam_Pro',sans-serif] text-[11px] font-semibold tracking-[0.18em] uppercase text-[#ed7328]">
-              ĐỊA CHỈ & LIÊN HỆ
-            </span>
-            <span className="w-8 h-[1.5px] bg-[#d2b68c]" />
-          </div>
-          <h1 className="font-['Noto_Serif',serif] text-3xl sm:text-4xl lg:text-[44px] font-bold text-[#234386] tracking-tight leading-tight">
-            Chúng tôi luôn ở đây, chờ bạn ghé thăm
-          </h1>
-          <p className="font-['Be_Vietnam_Pro',sans-serif] text-[#000000]/70 text-sm sm:text-base mt-2.5 font-normal leading-relaxed">
-            Tọa lạc tại thị trấn Vĩnh An, huyện Vĩnh Cửu, Tiger 345 sẵn sàng chào đón bạn với không gian ấm cúng và những bữa ăn ngon lành.
-          </p>
-        </div>
+        <button type="button" onClick={() => parent ? navigate(-1) : navigate('/account', { replace: true })}
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#234386]">
+          <ArrowLeft size={17} aria-hidden="true" /> {backLabel}
+        </button>
+        <h1 className="mb-5 text-2xl font-bold tracking-tight text-[#234386]">Thông tin nhà hàng</h1>
 
-        {/* ========================================================================= */}
-        {/* MAIN TWO-COLUMN CONTENT */}
-        {/* ========================================================================= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
 
           {/* Left Column: Contact Essentials & Practical Guidance */}
           <div className="lg:col-span-6 space-y-6">
 
             {/* Primary Details Card */}
-            <div className="p-6 sm:p-8 rounded-[28px] bg-white border border-[#d2b68c]/35 shadow-sm space-y-6">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#d2b68c]/25">
-                <h3 className="font-['Noto_Serif',serif] text-lg sm:text-xl font-bold text-[#234386] whitespace-nowrap">
-                  Thông tin nhà hàng
-                </h3>
-                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#3d5a45]/10 text-[#3d5a45] text-[11px] font-medium tracking-wide">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#3d5a45] animate-pulse" />
-                  <span>Kiểm tra lịch trước khi đến</span>
-                </span>
-              </div>
+            <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#d2b68c]/35 space-y-5">
+              <h2 className="text-lg font-semibold text-[#234386]">Tiger 345</h2>
 
               {/* Address with One-Click Copy */}
               <div className="flex items-start gap-3.5">
@@ -84,7 +66,7 @@ export const LocationPage: FC = () => {
                   <MapPin size={17} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between">
                     <strong className="block text-sm sm:text-base text-[#000000] leading-snug">
                       {site.addressFull}
                     </strong>
@@ -167,7 +149,7 @@ export const LocationPage: FC = () => {
                   <span>Bãi đỗ xe ô tô & xe máy miễn phí</span>
                 </div>
                 <p className="leading-relaxed text-[#000000]/70 text-[12px]">
-                  Giữ xe máy miễn phí ngay mặt tiền và bãi đỗ xe ô tô liên kết cách nhà hàng 30m. Vui lòng hỏi nhân viên đón khách khi đến nơi để được hỗ trợ chu đáo.
+                  Xe máy đỗ trước quán. Bãi ô tô cách quán 30 m.
                 </p>
               </div>
             </div>

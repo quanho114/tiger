@@ -78,7 +78,7 @@ const PublicShell: FC = () => {
   }, [navigationKey, setCartOpen]);
 
   return (
-    <div className={`${showBottomNav ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0' : ''} min-h-screen bg-[#fbf9f6] text-[#000000] font-body selection:bg-[#ffc400] selection:text-[#234386] relative`}>
+    <div className={`${showBottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : ''} min-h-screen bg-[#fbf9f6] text-[#000000] font-body selection:bg-[#ffc400] selection:text-[#234386] relative`}>
       <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Header /></div>
       {isMobileScreen && (
         <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center border-b border-[#234386]/8 bg-[#fffdf9]/95 px-5 backdrop-blur-md md:hidden">
@@ -122,7 +122,7 @@ const PublicShell: FC = () => {
           </Routes>
       </main>
 
-      {!isAuthPage && <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Footer compact={pathname === '/'} /></div>}
+      {!isAuthPage && !/^\/location\/*$/.test(pathname) && <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Footer compact={pathname === '/'} /></div>}
 
       <CartDrawer
         isOpen={isCartOpen}

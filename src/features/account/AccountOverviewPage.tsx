@@ -191,7 +191,7 @@ export function AccountOverviewPage() {
             </div>
           </div>
           <Link
-            to="/location"
+            to="/location" state={{ locationParent: "account" }}
             className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 transition-colors hover:bg-white"
           >
             <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#ed7328]" />

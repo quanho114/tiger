@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CalendarDays, ChevronRight, Clock3, MapPin, Phone } from 'lucide-react';
+import { ArrowRight, CalendarDays, ChevronRight, Clock3, Phone } from 'lucide-react';
 import { useCatalog } from '@/features/catalog';
 import type { MenuItem } from '@/features/catalog/types';
 import { DishImage } from '@/features/catalog/components/DishImage';
@@ -156,7 +156,7 @@ export const HomePage: FC = () => {
                 <dl>
                   {hasAddress && (
                     <div>
-                      <dt><MapPin size={18} aria-hidden="true" /><span className="sr-only">Địa chỉ</span></dt>
+                      <dt><img src="/images/google-maps.png" width="20" height="20" alt="" /><span className="sr-only">Địa chỉ</span></dt>
                       <dd>{site.addressFull}</dd>
                     </div>
                   )}
@@ -174,11 +174,11 @@ export const HomePage: FC = () => {
                 </Link>
                 {site.mapsUrl ? (
                   <a className="home-visit-directions" href={site.mapsUrl} target="_blank" rel="noopener noreferrer">
-                    Chỉ đường <MapPin size={16} aria-hidden="true" />
+                    Chỉ đường <img src="/images/google-maps.png" width="18" height="18" alt="" />
                   </a>
                 ) : (
-                  <Link className="home-visit-directions" to="/location">
-                    Thông tin quán <MapPin size={16} aria-hidden="true" />
+                  <Link className="home-visit-directions" to="/location" state={{ locationParent: "home" }}>
+                    Thông tin quán <img src="/images/google-maps.png" width="18" height="18" alt="" />
                   </Link>
                 )}
               </div>
@@ -186,12 +186,12 @@ export const HomePage: FC = () => {
                 <div className="home-visit-contact">
                   {site.phoneHref && (
                     <a href={site.phoneHref}>
-                      <Phone size={14} aria-hidden="true" /> Hotline {site.phoneDisplay}
+                      <Phone className="visit-phone" size={18} aria-hidden="true" /> Hotline {site.phoneDisplay}
                     </a>
                   )}
                   {site.facebook && (
                     <a href={site.facebook} target="_blank" rel="noopener noreferrer">
-                      <FacebookMark size={14} /> Facebook
+                      <FacebookMark className="visit-facebook" size={18} /> Facebook
                     </a>
                   )}
                 </div>
