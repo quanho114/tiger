@@ -103,6 +103,21 @@ describe('Frontend Security Controls — URL Sanitization, Redirects, CSPRNG & S
     expect(localStorage.getItem('unrelated_ui_pref')).toBe('keep')
   })
 
+  it('keeps pending data in the other area when signing out', () => {
+    const order = 'tiger-admin-pending-order:u1'
+    const table = 'tiger_table_session_v1'
+    sessionStorage.setItem(order, 'draft')
+    sessionStorage.setItem(table, 'visit')
+    clearSensitiveClientStorage('admin')
+    expect(sessionStorage.getItem(order)).toBeNull()
+    expect(sessionStorage.getItem(table)).toBe('visit')
+    sessionStorage.setItem(order, 'draft')
+    clearSensitiveClientStorage('customer')
+    expect(sessionStorage.getItem(order)).toBe('draft')
+    expect(sessionStorage.getItem(table)).toBeNull()
+    sessionStorage.removeItem(order)
+  })
+
   it('neutralizes CSV formula injection including leading whitespace and newlines', async () => {
     let capturedBlob: Blob | null = null
     const origCreateObjectURL = URL.createObjectURL

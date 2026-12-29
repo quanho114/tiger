@@ -1,3 +1,4 @@
+import { loadAdminProfile } from './admin-profile'
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/shared/lib/supabase'
@@ -10,10 +11,11 @@ import {
 } from './AuthContext'
 
 interface AuthProviderProps {
+  area?: 'admin' | 'customer'
   children: ReactNode
 }
 
-export function AuthProvider({ children }: AuthProviderProps) {
+export function AuthProvider({ children, area = 'customer' }: AuthProviderProps) {
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [role, setRole] = useState<AuthRole>('guest')
@@ -46,40 +48,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setUser(currentUser)
 
     try {
-      // 1. Check admin_profiles using explicit bearer token when available
-      const { data: adminData, error: adminErr } = await supabase
-        .from('admin_profiles')
-        .select('user_id, display_name, active')
-        .eq('user_id', currentUser.id)
-        .maybeSingle()
-
+      const { data: adminData, error: adminErr } = await loadAdminProfile(currentSession)
       if (sequence !== profileSequence.current) return
-      if (adminErr && (adminErr.code === '42501' || adminErr.message?.includes('JWT'))) {
-        // Transient auth token propagation race; retry once after microtask
-        const { data: refreshed } = await supabase.auth.getSession()
-        if (sequence !== profileSequence.current) return
-        if (refreshed.session) {
-          const { data: retryAdmin } = await supabase
-            .from('admin_profiles')
-            .select('user_id, display_name, active')
-            .eq('user_id', currentUser.id)
-            .maybeSingle()
-          if (sequence !== profileSequence.current) return
-          if (retryAdmin && retryAdmin.active) {
-            setRole('admin')
-            setAdminProfile({
-              userId: retryAdmin.user_id,
-              displayName: retryAdmin.display_name,
-              active: retryAdmin.active,
-            })
-            setCustomerProfile(null)
-            setIsLoading(false)
-            return
-          }
-        }
-      }
       if (adminErr) {
-        clearSensitiveClientStorage()
+        clearSensitiveClientStorage(area)
         setSession(null)
         setUser(null)
         setRole('guest')
@@ -112,7 +84,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (sequence !== profileSequence.current) return
       if (customerData) {
         if (customerData.deletion_requested_at) {
-          clearSensitiveClientStorage()
+          clearSensitiveClientStorage(area)
           setError('Tài khoản đã được yêu cầu xóa và bị vô hiệu hóa.')
           setRole('guest')
           setCustomerProfile(null)
@@ -135,7 +107,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
 
       // A signed-in account without a customer profile is not a valid customer.
-      clearSensitiveClientStorage()
+      clearSensitiveClientStorage(area)
       setSession(null)
       setUser(null)
       setRole('guest')
@@ -148,7 +120,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     } finally {
       if (sequence === profileSequence.current) setIsLoading(false)
     }
-  }, [])
+  }, [area])
 
   useEffect(() => {
     let mounted = true
@@ -191,11 +163,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const signOut = useCallback(async (scope?: 'local') => {
     try {
-      await supabase.auth.signOut(scope ? { scope } : undefined)
+      await supabase.auth.signOut({ scope: scope ?? 'local' })
     } catch {
       // Ignore network errors on signout
     } finally {
-      clearSensitiveClientStorage()
+      clearSensitiveClientStorage(area)
       profileSequence.current++
       profileUserId.current = null
       setSession(null)
@@ -204,7 +176,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setCustomerProfile(null)
       setAdminProfile(null)
     }
-  }, [])
+  }, [area])
 
   const refreshSession = useCallback(async () => {
     setIsLoading(true)

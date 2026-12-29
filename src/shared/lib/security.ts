@@ -72,19 +72,22 @@ export function sanitizePhoneHref(raw: string | null | undefined): string {
   return `tel:${normalized}`
 }
 
-export function clearSensitiveClientStorage(): void {
+export function clearSensitiveClientStorage(area: 'admin' | 'customer' | 'all' = 'all'): void {
   if (typeof window === 'undefined') return
 
   try {
     const session = window.sessionStorage
     if (session) {
       for (const exactKey of SENSITIVE_SESSION_KEYS) {
-        session.removeItem(exactKey)
+        if (area !== 'admin') session.removeItem(exactKey)
       }
       const keysToRemove: string[] = []
       for (let idx = 0; idx < session.length; idx++) {
         const key = session.key(idx)
-        if (key && SENSITIVE_SESSION_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        if (!key) continue
+        const adminKey = key.startsWith('tiger-admin-pending-order:')
+        if (area !== 'all' && adminKey !== (area === 'admin')) continue
+        if (SENSITIVE_SESSION_PREFIXES.some((prefix) => key.startsWith(prefix))) {
           keysToRemove.push(key)
         }
       }
@@ -95,6 +98,8 @@ export function clearSensitiveClientStorage(): void {
   } catch {
     // Ignore storage access errors in restricted browsing modes
   }
+
+  if (area === 'admin') return
 
   try {
     const local = window.localStorage

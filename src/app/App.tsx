@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, Suspense, lazy } from 'react';
 import type { FC } from 'react';
+import { adminSession, isAdminPath } from '@/shared/lib/supabase';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { MobileBottomNav } from '@/app/layout/MobileBottomNav';
 import { Header } from '@/app/layout/Header';
@@ -9,7 +10,8 @@ import { CartDrawer } from '@/features/ordering/checkout/CartDrawer';
 import { StickyCartBar } from '@/features/cart/components/StickyCartBar';
 import { ContactHub } from '@/features/concierge/components/ContactHub';
 import { useCart } from '@/features/cart';
-import { AppProviders } from '@/app/providers';
+import { AuthProvider } from '@/features/auth';
+import { CustomerProviders } from '@/app/providers';
 import { HomePage } from '@/features/restaurant/HomePage';
 import { MenuPage } from '@/features/catalog/MenuPage';
 import { ReservationPage } from '@/features/reservations/ReservationPage';
@@ -145,6 +147,13 @@ const PublicShell: FC = () => {
 };
 
 const AppRoutes: FC = () => {
+  const { pathname } = useLocation();
+  const switchArea = isAdminPath(pathname) !== adminSession;
+  useLayoutEffect(() => {
+    if (switchArea) window.location.reload();
+  }, [switchArea]);
+  if (switchArea) return null;
+
   return (
     <>
       <ScrollToTop />
@@ -186,8 +195,10 @@ const AppRoutes: FC = () => {
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 
+        <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
+
         {/* Public Customer Shell & Routes */}
-        <Route path="/*" element={<PublicShell />} />
+        <Route path="/*" element={<CustomerProviders><PublicShell /></CustomerProviders>} />
       </Routes>
     </>
   );
@@ -197,9 +208,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <CustomerDisplay>
-        <AppProviders>
+        <AuthProvider area={adminSession ? 'admin' : 'customer'}>
           <AppRoutes />
-        </AppProviders>
+        </AuthProvider>
       </CustomerDisplay>
     </BrowserRouter>
   );

@@ -1,3 +1,4 @@
+import { loadAdminProfile } from '../../src/features/auth/admin-profile'
 import { useContext } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,4 +72,15 @@ describe('Auth profile race protection', () => {
     await act(async () => {})
     expect(screen.getByText('guest:none')).toBeInTheDocument()
   })
+})
+
+it('shares an in-flight profile lookup and retries a transient 401 once', async () => {
+  mocks.getSession.mockResolvedValue({ data: { session } })
+  mocks.profile.mockResolvedValueOnce({ status: 401, error: { code: 'PGRST301' } })
+    .mockResolvedValueOnce({ status: 200, data: { active: true } })
+  const request = loadAdminProfile(session)
+  expect(loadAdminProfile(session)).toBe(request)
+  await vi.advanceTimersByTimeAsync(1200)
+  expect((await request).data?.active).toBe(true)
+  expect(mocks.profile).toHaveBeenCalledTimes(2)
 })

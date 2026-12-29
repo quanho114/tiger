@@ -71,7 +71,7 @@ test.describe('Tiger 345 Account Deletion & Privacy Policy E2E (Task T19, Invari
           role: 'authenticated',
         },
       }
-      window.localStorage.setItem('tiger345_auth_token', JSON.stringify(mockSession))
+      window.localStorage.setItem('tiger345_customer_auth_token', JSON.stringify(mockSession))
     })
 
     // Mock Supabase Auth / User

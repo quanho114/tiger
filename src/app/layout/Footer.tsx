@@ -170,11 +170,6 @@ export const Footer: FC<{ compact?: boolean }> = ({ compact = false }) => {
           <div className="flex items-center gap-6">
             <Link to="/" className="hover:text-[#234386] transition-colors">Điều khoản</Link>
             <Link to="/" className="hover:text-[#234386] transition-colors">Chính sách</Link>
-            {import.meta.env.DEV && (
-              <Link to="/admin" className="text-amber-700 hover:text-amber-800 font-semibold transition-colors">
-                Quản trị (Dev)
-              </Link>
-            )}
             <button
               type="button"
               onClick={scrollToTop}

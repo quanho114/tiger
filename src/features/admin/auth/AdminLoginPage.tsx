@@ -1,8 +1,8 @@
 import { useState, useCallback, type FC, type FormEvent } from 'react'
-import { Navigate, useNavigate, useLocation, Link } from 'react-router-dom'
-import { AlertCircle, ChevronLeft, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from 'lucide-react'
+import { Navigate, useNavigate, useLocation } from 'react-router-dom'
+import { AlertCircle, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from 'lucide-react'
 import { supabase } from '@/shared/lib/supabase'
-import { safeAdminReturnTo, useAuth } from '../../auth'
+import { loadAdminProfile, safeAdminReturnTo, useAuth } from '../../auth'
 import './AdminLoginPage.css'
 
 export const AdminLoginPage: FC = () => {
@@ -49,24 +49,19 @@ export const AdminLoginPage: FC = () => {
         )
       }
 
-      if (!data.user) {
+      if (!data.user || !data.session) {
         throw new Error('Đăng nhập không thành công.')
       }
 
-      // Check active admin profile in admin_profiles table
-      const { data: adminProfile, error: profileError } = await supabase
-        .from('admin_profiles')
-        .select('user_id, active, display_name')
-        .eq('user_id', data.user.id)
-        .maybeSingle()
+      const { data: adminProfile, error: profileError } = await loadAdminProfile(data.session)
 
       if (profileError) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         throw new Error('Không thể kiểm tra thông tin quản trị viên.')
       }
 
       if (!adminProfile || !adminProfile.active) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         throw new Error('Tài khoản không có quyền Quản trị hoặc đã bị vô hiệu hóa.')
       }
 
@@ -169,11 +164,6 @@ export const AdminLoginPage: FC = () => {
           </button>
           <p className="admin-login-security">Kết nối bảo mật · Chỉ dành cho đội ngũ Tiger 345</p>
         </form>
-
-        <Link to="/" className="admin-login-back">
-          <ChevronLeft size={18} aria-hidden="true" />
-          Về trang chủ
-        </Link>
       </div>
     </main>
   )
