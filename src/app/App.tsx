@@ -67,6 +67,7 @@ const PublicShell: FC = () => {
   const isMenuScreen = /^\/(menu|thuc-don)\/*$/.test(pathname);
   const isAccountScreen = pathname === '/account' || pathname.startsWith('/account/');
   const isLoginScreen = pathname === '/login';
+  const isReservationScreen = /^\/reservations?\/*$/i.test(pathname);
   const isMobileScreen = isMenuScreen || isAccountScreen || isLoginScreen;
   const showBottomNav = !pathname.startsWith('/auth/');
   const screenTitle = isMenuScreen ? 'Thực đơn' : isLoginScreen ? 'Đăng nhập' : 'Tài khoản';
@@ -79,7 +80,7 @@ const PublicShell: FC = () => {
 
   return (
     <div className={`${showBottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : ''} min-h-screen bg-[#fbf9f6] text-[#000000] font-body selection:bg-[#ffc400] selection:text-[#234386] relative`}>
-      <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Header /></div>
+      <div className={isMobileScreen || isCartScreen || isReservationScreen ? 'hidden md:block' : undefined}><Header /></div>
       {isMobileScreen && (
         <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center border-b border-[#234386]/8 bg-[#fffdf9]/95 px-5 backdrop-blur-md md:hidden">
           <span className={isMenuScreen
@@ -122,7 +123,7 @@ const PublicShell: FC = () => {
           </Routes>
       </main>
 
-      {!isAuthPage && !/^\/location\/*$/.test(pathname) && <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Footer compact={pathname === '/'} /></div>}
+      {!isAuthPage && !isReservationScreen && !/^\/location\/*$/.test(pathname) && <div className={isMobileScreen || isCartScreen ? 'hidden md:block' : undefined}><Footer compact={pathname === '/'} /></div>}
 
       <CartDrawer
         isOpen={isCartOpen}
@@ -137,7 +138,8 @@ const PublicShell: FC = () => {
       {!isAuthPage && !isCartScreen && (
         <>
           <div className="hidden md:block"><StickyCartBar /></div>
-          <div className="max-md:[&>aside]:bottom-[calc(5rem+env(safe-area-inset-bottom))]">
+          {/* The booking page has its own tiger and a bottom action, so only the closed chat launcher steps aside. */}
+          <div className={`max-md:[&>aside]:bottom-[calc(5rem+env(safe-area-inset-bottom))] ${isReservationScreen ? '[&_button[aria-label="Mở_Tiger_Concierge"]]:hidden' : ''}`}>
             <ContactHub />
           </div>
         </>

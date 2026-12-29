@@ -1,19 +1,38 @@
-import { useState, useId, type FC, type FormEvent } from 'react';
+import { useState, useId, useRef, type FC, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  Clock,
-  Phone,
-  ArrowRight,
-  ShieldCheck,
-  Sparkles,
-  AlertCircle,
-  CheckCircle2,
-  RefreshCw,
-} from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronDown, Clock, Minus, Moon, Phone, Plus, Sun } from 'lucide-react';
 import { getVietnamNow, validatePhoneNumber, validateReservationDateTime } from '@/shared/lib/validation';
 import { Field } from '@/shared/ui/Field';
 import { useCatalog } from '@/features/catalog';
+import { formatPhoneDisplay } from '@/features/restaurant/site';
 import { submitReservation, type ReservationReceipt } from '@/features/reservations';
+
+import { sanitizePhoneHref } from '@/shared/lib/security';
+import { BookingHero } from './BookingHero';
+import { CustomTimePicker } from './CustomTimePicker';
+import './ReservationPage.css';
+
+const slots = [
+  '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
+  '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00',
+];
+
+function offsetDate(day: string, offset: number) {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function preferredTime(day: string, preferred: string, times: string[]) {
+  if (validateReservationDateTime(day, preferred).isValid) return preferred;
+  return times.find(t => validateReservationDateTime(day, t).isValid) ?? preferred;
+}
+
+const shortDate = (day: string) => day.slice(8) + '/' + day.slice(5, 7);
+
+const MAX_BOWLS = 5;
+const LUNCH_HOURS = ['10', '11', '12', '13', '14'];
+const DINNER_HOURS = ['17', '18', '19', '20', '21'];
 
 export const ReservationPage: FC = () => {
   const location = useLocation();
@@ -32,59 +51,88 @@ export const ReservationPage: FC = () => {
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [date, setDate] = useState(() => prefillDate ?? getVietnamNow().isoDate);
-  const [timeSlot, setTimeSlot] = useState(prefillTime ?? '18:30');
+  const today = getVietnamNow().isoDate;
+  const [date, setDate] = useState(() => prefillDate ?? (
+    validateReservationDateTime(today, '21:00').isValid ? today : offsetDate(today, 1)
+  ));
+  const [timeSlot, setTimeSlot] = useState(() => prefillTime ?? preferredTime(date, '18:30', slots));
   const [guestCount, setGuestCount] = useState(Number.isInteger(prefillGuests) && prefillGuests >= 1 && prefillGuests <= 30 ? String(prefillGuests) : '4');
   const [seatingAreaId, setSeatingAreaId] = useState<string>('');
   const [note, setNote] = useState(initialNote);
-  const [formStep, setFormStep] = useState(1);
+  const [formStep, setFormStep] = useState<1 | 2>(1);
+  const title = useRef<HTMLHeadingElement>(null);
 
   const [receipt, setReceipt] = useState<ReservationReceipt | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [apiError, setApiError] = useState<string | null>(null);
 
   // Stable idempotency key for retries on identical input
   const defaultKeyId = useId();
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => `idemp-resv-${Date.now()}-${defaultKeyId.replace(/[^a-zA-Z0-9]/g, '')}`);
 
-  const timeSlots = [
-    '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
-    '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00',
-    ...(prefillTime && !['11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
-      '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'].includes(prefillTime)
-      ? [prefillTime] : []),
-  ].sort();
+  const [customTimeOpen, setCustomTimeOpen] = useState(false);
+  const isCustomTime = !slots.includes(timeSlot);
+  // The restaurant's own booking hours for that weekday; the server checks the same window again.
+  const intake = settings?.business_hours.filter(h => h.service_type === 'reservation' && h.weekday === new Date(date + 'T12:00:00Z').getUTCDay()) ?? [];
+  const isBookable = (time: string) => validateReservationDateTime(date, time).isValid
+    && (intake.length ? intake.some(h => time >= h.open_time.slice(0, 5) && time <= h.close_time.slice(0, 5)) : time <= '21:00');
+  // Start from the first day that still takes bookings, so no dead choice is shown.
+  const firstDay = validateReservationDateTime(today, '21:00').isValid ? 0 : 1;
+  const days = [0, 1, 2, 3, 4].map(offset => offsetDate(today, firstDay + offset));
+  const customDate = !days.includes(date);
+  const dinner = timeSlot >= '15:00';
+  const dayWord = date === today ? 'nay' : date === offsetDate(today, 1) ? 'mai'
+    : new Date(date + 'T12:00:00Z').toLocaleDateString('vi-VN', { weekday: 'long', timeZone: 'UTC' }).replace(/^T/, 't').replace('Nhật', 'nhật') + ' ' + shortDate(date);
+  const when = `${dinner ? 'tối' : 'trưa'} ${dayWord}`;
+  const hotline = sanitizePhoneHref(settings?.phone);
+  const lastDay = offsetDate(today, 30);
+  const timeError = () => {
+    if (date > lastDay) return 'Chọn ngày trong vòng 30 ngày tới.';
+    return validateReservationDateTime(date, timeSlot).error;
+  };
+
+  function selectDay(day: string) {
+    if (!day) return;
+    setDate(day);
+    setTimeSlot(preferredTime(day, timeSlot, slots));
+    setApiError(null);
+  }
+
+  function goToStep(step: 1 | 2) {
+    setApiError(null);
+    setFormStep(step);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setValidationError(null);
-    setApiError(null);
-
+    if (isSubmitting) return;
+    const invalidTime = timeError();
+    if (invalidTime) {
+      goToStep(1);
+      setApiError(invalidTime);
+      return;
+    }
+    if (formStep === 1) {
+      goToStep(2);
+      return;
+    }
     const trimmedName = fullName.trim();
-    if (!trimmedName) {
-      setValidationError('Vui lòng nhập họ và tên của quý khách.');
-      return;
-    }
-
     const phoneValidation = validatePhoneNumber(phone);
-    if (!phoneValidation.isValid) {
-      setValidationError(phoneValidation.error || 'Số điện thoại liên hệ không hợp lệ.');
+    const invalidName = trimmedName.length < 2 || trimmedName.length > 100;
+    setNameError(invalidName ? 'Nhập họ tên từ 2 đến 100 ký tự.' : '');
+    setPhoneError(phoneValidation.isValid ? '' : 'Nhập số di động Việt Nam hợp lệ.');
+    if (invalidName || !phoneValidation.isValid) return;
+    const guests = Number(guestCount);
+    if (!Number.isInteger(guests) || guests < 1 || guests > 30) {
+      goToStep(1);
+      setApiError('Chọn từ 1 đến 30 khách.');
       return;
     }
-
-    const dateTimeValidation = validateReservationDateTime(date, timeSlot);
-    if (!dateTimeValidation.isValid) {
-      setValidationError(dateTimeValidation.error || 'Thời gian đặt bàn không hợp lệ.');
-      return;
-    }
-
-    const guests = parseInt(guestCount, 10);
-    if (isNaN(guests) || guests < 1 || guests > 30) {
-      setValidationError('Số lượng khách đặt bàn phải từ 1 đến 30 người.');
-      return;
-    }
-
+    setApiError(null);
     // Convert local VN datetime (UTC+7) to ISO 8601 UTC string
     const startsAtIso = new Date(`${date}T${timeSlot}:00+07:00`).toISOString();
 
@@ -122,398 +170,186 @@ export const ReservationPage: FC = () => {
     }
   };
 
-  const handleStepNext = (e: FormEvent) => {
-    e.preventDefault();
-    setValidationError(null);
-    const trimmedName = fullName.trim();
-    if (formStep === 1) {
-      if (!trimmedName) {
-        setValidationError('Vui lòng nhập họ và tên của quý khách.');
-        return;
-      }
-      const phoneValidation = validatePhoneNumber(phone);
-      if (!phoneValidation.isValid) {
-        setValidationError(phoneValidation.error || 'Số điện thoại liên hệ không hợp lệ.');
-        return;
-      }
-    }
-    if (formStep === 2) {
-      const dateTimeValidation = validateReservationDateTime(date, timeSlot);
-      if (!dateTimeValidation.isValid) {
-        setValidationError(dateTimeValidation.error || 'Thời gian đặt bàn không hợp lệ.');
-        return;
-      }
-    }
-    setFormStep(step => Math.min(3, step + 1));
-  };
-
-  const handleReset = () => {
+  function handleReset() {
     setReceipt(null);
-    setValidationError(null);
-    setApiError(null);
-    // Refresh idempotency key for new reservation
-    setIdempotencyKey(`idemp-resv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-  };
+    setNote('');
+    setIdempotencyKey(`idemp-resv-${Date.now()}-${defaultKeyId.replace(/[^a-zA-Z0-9]/g, '')}`);
+    goToStep(1);
+  }
+
+  const support = hotline && (
+    <a className="booking-phone" href={hotline}><Phone size={15} aria-hidden="true" /> {formatPhoneDisplay(settings?.phone)}</a>
+  );
+
+  if (receipt) {
+    const visit = getVietnamNow(new Date(receipt.starts_at));
+    return (
+      <section className="booking" data-step="receipt">
+        <BookingHero lines={['Cảm ơn', 'bạn nhé']} evening={visit.timeString >= '15:00'} size="poster" />
+        <div className="booking-body">
+          <div>
+            <h2>Đã nhận yêu cầu đặt bàn</h2>
+            <p><strong>Chờ nhà hàng xác nhận</strong> qua điện thoại, bạn để ý máy giúp quán nhé.</p>
+          </div>
+          <dl className="booking-receipt">
+            <div className="booking-code"><dt>Mã đặt bàn</dt><dd>{receipt.code}</dd></div>
+            <div><dt>Giờ đến</dt><dd>{visit.timeString} · {shortDate(visit.isoDate)}/{visit.year}</dd></div>
+            <div><dt>Số khách</dt><dd>{receipt.guest_count}</dd></div>
+            <div><dt>Liên hệ</dt><dd>{receipt.customer_name} · {receipt.customer_phone}</dd></div>
+            <div><dt>Chỗ ngồi</dt><dd>{receipt.area_name_snapshot || 'Quán xếp'}</dd></div>
+            {receipt.note && <div><dt>Ghi chú</dt><dd>{receipt.note}</dd></div>}
+          </dl>
+          <Link className="booking-primary" to="/menu">Xem thực đơn</Link>
+          <div className="booking-help">
+            <button type="button" onClick={handleReset}>Đặt thêm bàn</button>
+            {support}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <div className="pt-24 pb-20 md:pt-32 md:pb-28 bg-[#fbf9f6] min-h-screen">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10">
-
-        {/* ========================================================================= */}
-        {/* PAGE HEADER */}
-        {/* ========================================================================= */}
-        <div className="max-w-2xl mb-10 pb-6 border-b border-[#d2b68c]/30">
-          <div className="flex items-center gap-2.5 mb-2.5">
-            <span className="font-['Be_Vietnam_Pro',sans-serif] text-[11px] font-semibold tracking-[0.18em] uppercase text-[#ed7328]">
-              ĐẶT BÀN TRỰC TUYẾN
-            </span>
-            <span className="w-8 h-[1.5px] bg-[#d2b68c]" />
-          </div>
-          <h1 className="font-['Noto_Serif',serif] text-3xl sm:text-4xl lg:text-[44px] font-bold text-[#234386] tracking-tight leading-tight">
-            Biến bữa ăn thường ngày thành khoảnh khắc đặc biệt
-          </h1>
-          <p className="font-['Be_Vietnam_Pro',sans-serif] text-[#000000]/70 text-sm sm:text-base mt-2.5 font-normal leading-relaxed">
-            Chọn thời gian và vị trí ngồi ưng ý, Tiger 345 sẽ chuẩn bị chu đáo để chào đón bạn và những người thân yêu.
-          </p>
-        </div>
-
-        {/* ========================================================================= */}
-        {/* MAIN SPLIT COMPOSITION: EDITORIAL LEFT + INTERACTIVE FORM RIGHT */}
-        {/* ========================================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-start">
-
-          {/* Left Column: Atmospheric Dining Photo & Practical Info */}
-          <div className="order-2 lg:order-1 lg:col-span-5 space-y-6">
-
-            {/* Visual Photo Card */}
-            <div className="relative rounded-[28px] sm:rounded-[36px] overflow-hidden shadow-xl border border-[#d2b68c]/35 aspect-[4/3] sm:aspect-[16/11] lg:aspect-[4/5] bg-[#234386]/10">
-              <img
-                src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=85"
-                alt="Không gian ẩm thực ấm áp tại Tiger 345"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-
-              <div className="absolute top-6 left-6 font-['Dancing_Script',cursive] text-2xl sm:text-3xl text-white font-semibold leading-none drop-shadow-md">
-                More Good Meals<br />Together ♡
+    <section className="booking" data-step={formStep}>
+      <BookingHero lines={formStep === 1 ? ['Đặt', 'bàn'] : ['Xin chào', 'bạn nhé']} evening={dinner}
+        size={formStep === 1 ? 'default' : 'compact'} titleRef={title} />
+      <form className="booking-body" onSubmit={handleSubmit} noValidate>
+        <p className="sr-only">Bước {formStep} trên 2</p>
+        {formStep === 1 ? (
+          <>
+            <div className="booking-row">
+              <div>
+                <label htmlFor="booking-count">Số khách</label>
+                <div className="booking-bowls" aria-hidden="true">
+                  {Array.from({ length: Math.min(Number(guestCount), MAX_BOWLS) }, (_, i) => (
+                    <svg key={i} viewBox="0 0 30 20"><path d="M1 3h28c0 8-4 12-8 14v2H9v-2C5 15 1 11 1 3z" /></svg>
+                  ))}
+                  {Number(guestCount) > MAX_BOWLS && <span>+{Number(guestCount) - MAX_BOWLS}</span>}
+                </div>
               </div>
-
-              <div className="absolute bottom-6 left-6 right-6 text-white space-y-2">
-                <span className="font-['Be_Vietnam_Pro',sans-serif] inline-block px-3 py-1 rounded-full bg-[#ed7328] text-white font-semibold text-[10px] uppercase tracking-wider shadow-xs">
-                  Không gian tinh tế
-                </span>
-                <p className="font-['Noto_Serif',serif] text-base sm:text-lg font-bold text-white drop-shadow-sm leading-snug">
-                  Ánh sáng êm dịu, bàn tiệc hoa tươi & khoảng cách riêng tư cho cuộc hẹn ý nghĩa.
-                </p>
+              <div className="booking-stepper">
+                <button type="button" aria-label="Giảm số khách" disabled={guestCount === '1'}
+                  onClick={() => setGuestCount(String(Number(guestCount) - 1))}><Minus size={22} /></button>
+                <select id="booking-count" value={guestCount} onChange={e => setGuestCount(e.target.value)}>
+                  {Array.from({ length: 30 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+                </select>
+                <button type="button" aria-label="Tăng số khách" disabled={guestCount === '30'}
+                  onClick={() => setGuestCount(String(Number(guestCount) + 1))}><Plus size={22} /></button>
               </div>
             </div>
 
-            {/* Practical Service Information Card */}
-            <div className="p-6 rounded-[24px] bg-white border border-[#d2b68c]/35 shadow-sm space-y-4 text-xs sm:text-sm text-[#000000]/80">
-              <h4 className="font-['Noto_Serif',serif] text-base font-bold text-[#234386] pb-2 border-b border-[#d2b68c]/25">
-                Thông tin & Lưu ý khi đặt bàn
-              </h4>
-
-              <div className="flex items-start gap-3">
-                <div className="w-7 h-7 rounded-full bg-[#ed7328]/15 text-[#ed7328] flex items-center justify-center shrink-0 mt-0.5">
-                  <Clock size={15} />
-                </div>
-                <div>
-                  <strong className="block text-[#000000]">Giờ phục vụ dùng bữa</strong>
-                  <span>10:30 – 14:00 (Trưa) & 17:30 – 22:30 (Tối)</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="w-7 h-7 rounded-full bg-[#234386]/10 text-[#234386] flex items-center justify-center shrink-0 mt-0.5">
-                  <Phone size={15} />
-                </div>
-                <div>
-                  <strong className="block text-[#000000]">Hotline hỗ trợ tức thì</strong>
-                  <a href="tel:0902809929" className="font-semibold text-[#234386] hover:text-[#ed7328] transition-colors">
-                    090 280 99 29
-                  </a>
-                  <span className="block text-xs text-[#000000]/60">(Hỗ trợ đặt bàn tiệc đông người hoặc yêu cầu gấp)</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="w-7 h-7 rounded-full bg-[#3d5a45]/15 text-[#3d5a45] flex items-center justify-center shrink-0 mt-0.5">
-                  <Sparkles size={15} />
-                </div>
-                <div>
-                  <strong className="block text-[#000000]">Lưu ý giờ cao điểm</strong>
-                  <span className="text-xs text-[#000000]/70">
-                    Bàn được giữ tối đa 15 phút sau giờ hẹn. Quý khách vui lòng đến đúng giờ để có trải nghiệm trọn vẹn nhất.
-                  </span>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Right Column: Interactive Booking Form */}
-          <div className="order-1 lg:order-2 lg:col-span-7">
-            <div className="bg-[#fffdf9] rounded-[22px] border border-[#d2b68c]/45 shadow-[0_16px_45px_rgba(35,67,134,0.08)] p-5 sm:p-9">
-
-              {receipt ? (
-                /* Honest Receipt & Pending Status Display */
-                <div className="py-6 text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
-                  <div className="w-16 h-16 rounded-full bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto">
-                    <CheckCircle2 size={36} className="text-amber-600" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <span className="font-['Be_Vietnam_Pro',sans-serif] text-xs font-semibold text-amber-600 uppercase tracking-widest">
-                      ĐÃ TIẾP NHẬN YÊU CẦU ĐẶT BÀN
-                    </span>
-                    <h3 className="font-['Noto_Serif',serif] text-2xl sm:text-3xl font-bold text-[#234386]">
-                      Cảm ơn quý khách, {receipt.customer_name}!
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#000000]/75 max-w-md mx-auto leading-relaxed">
-                      Yêu cầu của bạn đang ở trạng thái <strong className="text-amber-700">Chờ nhà hàng xác nhận</strong>. Nhà hàng sẽ liên hệ qua số điện thoại của bạn để chốt bàn trước giờ hẹn.
-                    </p>
-                  </div>
-
-                  {/* Summary Ticket Card */}
-                  <div className="p-5 sm:p-6 rounded-2xl bg-[#fbf9f6] border border-[#d2b68c]/40 text-xs sm:text-sm text-left space-y-3 max-w-md mx-auto">
-                    <div className="flex justify-between items-center pb-3 border-b border-[#d2b68c]/25">
-                      <span className="text-[#000000]/60">Mã đặt bàn:</span>
-                      <strong className="text-[#ed7328] font-mono text-base font-bold">{receipt.code}</strong>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-[#000000]/60">Khách hàng:</span>
-                      <strong className="text-[#234386] font-semibold">{receipt.customer_name} · {receipt.customer_phone}</strong>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-[#000000]/60">Thời gian dùng bữa:</span>
-                      <strong className="text-[#000000]">
-                        {new Date(receipt.starts_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })} · {new Date(receipt.starts_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
-                      </strong>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-[#000000]/60">Số lượng khách:</span>
-                      <strong className="text-[#000000]">{receipt.guest_count} người</strong>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-[#000000]/60">Khu vực ưu tiên:</span>
-                      <strong className="text-[#234386]">
-                        {receipt.area_name_snapshot || 'Tùy chọn quán'}
-                      </strong>
-                    </div>
-
-                    {receipt.note && (
-                      <div className="pt-2.5 border-t border-[#d2b68c]/20 text-xs text-[#000000]/70">
-                        <strong>Ghi chú:</strong> {receipt.note}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                    <a
-                      href="tel:0902809929"
-                      className="w-full sm:w-auto px-6 py-3 rounded-full bg-[#ed7328] hover:bg-[#d86218] text-white text-xs font-semibold shadow-md active:scale-95 transition-all flex items-center justify-center gap-2"
-                    >
-                      <Phone size={14} />
-                      <span>Hotline: 090 280 99 29</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={handleReset}
-                      className="w-full sm:w-auto px-6 py-3 rounded-full border border-[#d2b68c] hover:border-[#234386] text-[#234386] text-xs font-semibold active:scale-95 transition-all cursor-pointer"
-                    >
-                      Đặt thêm bàn khác
+            <fieldset>
+              <legend>Ngày dùng bữa</legend>
+              <div className="booking-strip booking-dates">
+                {days.map(day => {
+                  const label = day === today ? 'Hôm nay' : day === offsetDate(today, 1) ? 'Mai'
+                    : new Date(day + 'T12:00:00Z').toLocaleDateString('vi-VN', { weekday: 'short', timeZone: 'UTC' });
+                  return (
+                    <button key={day} type="button" aria-label={`${label} ${shortDate(day)}`} aria-pressed={date === day} onClick={() => selectDay(day)}>
+                      <small>{label}</small>
+                      <b>{Number(day.slice(8))}</b>
                     </button>
-                    <Link
-                      to="/menu"
-                      className="w-full sm:w-auto px-6 py-3 rounded-full border border-[#d2b68c] hover:border-[#ed7328] text-[#234386] hover:text-[#ed7328] text-xs font-semibold active:scale-95 transition-all text-center"
-                    >
-                      Xem thực đơn
-                    </Link>
-                  </div>
-                </div>
-              ) : (
-                /* Interactive Booking Form */
-                <form onSubmit={formStep === 3 ? handleSubmit : handleStepNext} className="space-y-5">
-                  <div>
-                    <h3 className="font-['Noto_Serif',serif] text-2xl font-bold text-[#234386]">
-                      Thông tin đặt bàn
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#000000]/60 mt-1">
-                      Vui lòng cung cấp thông tin để chúng tôi phục vụ chu đáo nhất.
-                    </p>
-                  </div>
+                  );
+                })}
+                <label className="booking-calendar" data-selected={customDate}>
+                  <small>Khác</small>
+                  {customDate ? <b>{shortDate(date)}</b> : <CalendarDays size={22} aria-hidden="true" />}
+                  <input type="date" aria-label="Ngày dùng bữa" value={date} min={today} max={lastDay}
+                    onChange={event => selectDay(event.target.value)} />
+                </label>
+              </div>
+            </fieldset>
 
-                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#526071]">
-                    {['Thông tin', 'Thời gian', 'Ghi chú'].map((label, index) => (
-                      <div key={label} className="flex flex-1 items-center gap-2">
-                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${formStep >= index + 1 ? 'bg-[#234386] text-white' : 'bg-transparent text-[#526071] border border-[#d2b68c]/60'}`}>
-                          {index + 1}
-                        </span>
-                        <span className={formStep === index + 1 ? 'text-[#234386]' : ''}>{label}</span>
-                        {index < 2 && <span className="h-px flex-1 bg-[#d2b68c]/35" />}
-                      </div>
+            <div role="group" aria-labelledby="booking-time">
+              <div className="booking-row">
+                <strong id="booking-time">Giờ đến</strong>
+                <div className="booking-period">
+                  {[false, true].map(evening => {
+                    const times = slots.filter(t => (t >= '15:00') === evening);
+                    return (
+                      <button key={String(evening)} type="button" aria-pressed={dinner === evening}
+                        disabled={!times.some(t => validateReservationDateTime(date, t).isValid)}
+                        onClick={() => {
+                          if (dinner !== evening) setTimeSlot(preferredTime(date, evening ? '18:30' : '12:00', times));
+                          setApiError(null);
+                        }}>
+                        {evening ? <Moon size={18} /> : <Sun size={18} />} {evening ? 'Tối' : 'Trưa'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="booking-strip booking-times">
+                {customTimeOpen ? (
+                  <CustomTimePicker hours={dinner ? DINNER_HOURS : LUNCH_HOURS} value={timeSlot} isBookable={isBookable}
+                    onChange={time => { setTimeSlot(time); setApiError(null); }} />
+                ) : (
+                  <div className="booking-slots" data-evening={dinner}>
+                    {slots.filter(t => (t >= '15:00') === dinner).map(slot => (
+                      <button key={slot} type="button" aria-pressed={timeSlot === slot}
+                        disabled={!validateReservationDateTime(date, slot).isValid}
+                        onClick={() => { setTimeSlot(slot); setApiError(null); }}>
+                        {slot}
+                      </button>
                     ))}
                   </div>
-
-                  {validationError && (
-                    <div role="alert" className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 animate-in fade-in duration-150">
-                      <AlertCircle size={15} className="shrink-0" />
-                      <span>{validationError}</span>
-                    </div>
-                  )}
-
-                  {apiError && (
-                    <div role="alert" className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-semibold text-amber-800 flex items-center gap-2 animate-in fade-in duration-150">
-                      <AlertCircle size={15} className="shrink-0" />
-                      <span>{apiError}</span>
-                    </div>
-                  )}
-
-                  <div className={formStep === 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
-                    <Field label="Họ và tên quý khách" required>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ví dụ: Nguyễn Văn A"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                      />
-                    </Field>
-
-                    <Field label="Số điện thoại liên hệ" required hint="Số di động 10 chữ số tại Việt Nam">
-                      <input
-                        type="tel"
-                        required
-                        placeholder="Ví dụ: 090 280 99 29"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                      />
-                    </Field>
-                  </div>
-
-                  <div className={formStep === 2 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
-                    <Field label="Ngày dùng bữa" required>
-                      <input
-                        type="date"
-                        required
-                        value={date}
-                        onChange={(e) => setDate(e.target.value)}
-                        className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                      />
-                    </Field>
-
-                    <Field label="Số lượng khách (1 – 30 khách)" required>
-                      <select
-                        value={guestCount}
-                        onChange={(e) => setGuestCount(e.target.value)}
-                        className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                      >
-                        {[...Array(30)].map((_, i) => (
-                          <option key={i + 1} value={String(i + 1)}>
-                            {i + 1} khách {i === 1 ? '(Bàn đôi)' : i === 3 ? '(Bàn tiêu chuẩn)' : i >= 9 ? '(Tiệc đông)' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-
-                  <div className={formStep === 2 ? 'space-y-5' : 'hidden'}>
-                  {/* Seating Preference Selector */}
-                  <Field label="Khu vực ngồi ưu tiên">
-                    <select
-                      value={seatingAreaId}
-                      onChange={(e) => setSeatingAreaId(e.target.value)}
-                      className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                    >
-                      <option value="">Tùy chọn quán sắp xếp bàn thuận tiện nhất</option>
-                      {seatingAreas.map((area) => (
-                        <option key={area.id} value={area.id}>
-                          {area.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-
-                  {/* Time Slot Picker */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#000000]/80 mb-2 flex items-center gap-1">
-                      <Clock size={13} className="text-[#ed7328]" />
-                      <span>Chọn khung giờ đến *</span>
-                    </label>
-                    <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-                      {timeSlots.map((slot) => (
-                        <button
-                          key={slot}
-                          type="button"
-                          onClick={() => setTimeSlot(slot)}
-                          className={`py-2 text-xs font-semibold rounded-xl transition-all border active:scale-95 cursor-pointer ${
-                            timeSlot === slot
-                              ? 'bg-[#234386] text-white border-[#234386] shadow-xs'
-                              : 'bg-[#fbf9f6] text-[#000000]/75 border-[#d2b68c]/35 hover:border-[#ed7328]'
-                          }`}
-                        >
-                          {slot}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  </div>
-
-                  {/* Special Requests */}
-                  <div className={formStep === 3 ? 'space-y-5' : 'hidden'}>
-                  <Field label="Ghi chú hoặc mong muốn đặc biệt (món ăn ưa thích, dịp kỷ niệm, dị ứng...)">
-                    <textarea
-                      rows={3}
-                      placeholder="Ví dụ: Kỷ niệm ngày cưới cần hoa tươi, có trẻ em cần ghế dặm, ăn ít cay..."
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className="w-full text-sm sm:text-xs px-4 py-3 rounded-xl border border-[#d2b68c]/50 bg-[#fbf9f6] focus:outline-none focus:border-[#234386] focus:bg-white transition-colors"
-                    />
-                  </Field>
-                  </div>
-
-                  {/* Submit Button */}
-                  <div className="flex gap-3">
-                  {formStep > 1 && <button type="button" onClick={() => setFormStep(step => step - 1)} className="flex-1 rounded-full border border-[#d2b68c] py-4 text-sm font-semibold text-[#234386]">Quay lại</button>}
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 w-full py-3.5 rounded-xl bg-[#234386] hover:bg-[#1b356b] text-white font-semibold text-sm shadow-[0_8px_18px_rgba(35,67,134,0.18)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <RefreshCw size={17} className="animate-spin" />
-                        <span>Đang gửi yêu cầu đặt bàn...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>{formStep === 3 ? 'Gửi yêu cầu đặt bàn' : 'Tiếp tục'}</span>
-                        <ArrowRight size={17} />
-                      </>
-                    )}
-                  </button>
-                  </div>
-
-                  <div className="flex items-center justify-center gap-1.5 text-xs text-[#000000]/55 pt-1">
-                    <ShieldCheck size={14} className="text-[#3d5a45]" />
-                    <span>Không yêu cầu đặt cọc trước · Hỗ trợ đổi giờ linh hoạt</span>
-                  </div>
-                </form>
-              )}
-
+                )}
+                <button type="button" className="booking-custom-toggle" aria-expanded={customTimeOpen}
+                  aria-pressed={isCustomTime && !customTimeOpen} onClick={() => setCustomTimeOpen(open => !open)}>
+                  <Clock size={18} aria-hidden="true" />
+                  {customTimeOpen ? 'Xem giờ gợi ý' : isCustomTime ? `Giờ khác · ${timeSlot}` : 'Chọn giờ khác'}
+                </button>
+              </div>
             </div>
-          </div>
-
+          </>
+        ) : (
+          <>
+            <div className="booking-row booking-summary">
+              <button type="button" aria-label="Quay lại" disabled={isSubmitting} onClick={() => goToStep(1)}><ArrowLeft size={22} /></button>
+              <strong>{when.replace(/^t/, 'T')} · {timeSlot} · {guestCount} khách</strong>
+              <button type="button" disabled={isSubmitting} onClick={() => goToStep(1)}>Sửa</button>
+            </div>
+            <Field label="Họ và tên" required error={nameError}>
+              <input type="text" autoComplete="name" maxLength={100} placeholder="Nguyễn Văn An"
+                value={fullName} onChange={e => { setFullName(e.target.value); setNameError(''); }} />
+            </Field>
+            <Field label="Số điện thoại" required error={phoneError}>
+              <input type="tel" autoComplete="tel" placeholder="09xx xxx xxx"
+                value={phone} onChange={e => { setPhone(e.target.value); setPhoneError(''); }} />
+            </Field>
+            <Field label="Ghi chú cho quán (không bắt buộc)">
+              <textarea rows={3} maxLength={500} placeholder="Ví dụ: mừng sinh nhật, cần ghế cho bé, ăn ít cay…" value={note} onChange={e => setNote(e.target.value)} />
+            </Field>
+            {seatingAreas.length > 0 && (
+              <fieldset>
+                <legend>Chỗ ngồi</legend>
+                <div className="booking-strip booking-areas">
+                  {[{ id: '', name: 'Quán xếp' }, ...seatingAreas].map(area => (
+                    <button key={area.id} type="button" aria-pressed={seatingAreaId === area.id} onClick={() => setSeatingAreaId(area.id)}>
+                      {area.name}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </>
+        )}
+        {apiError && <p className="booking-error" role="alert">{apiError}</p>}
+        <div className="booking-submit">
+          <button key={formStep} className="booking-primary" type="submit" disabled={isSubmitting}>
+            {formStep === 1 ? `Tiếp tục · ${timeSlot} ${when}` : isSubmitting ? 'Đang gửi…' : 'Gửi yêu cầu đặt bàn'}
+          </button>
         </div>
-
-      </div>
-    </div>
+        <div className="booking-help">
+          <details>
+            <summary>Lưu ý đặt bàn <ChevronDown size={16} /></summary>
+            <p>Đặt trước ít nhất 30 phút. Quán giữ bàn 15 phút sau giờ hẹn.</p>
+            <p>Trưa 10:30–14:00 · Tối 17:30–22:30</p>
+            <p>Không cần đặt cọc. Gọi quán nếu bạn muốn đổi giờ.</p>
+          </details>
+          {support}
+        </div>
+      </form>
+    </section>
   );
 };

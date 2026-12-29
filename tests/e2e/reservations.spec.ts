@@ -49,63 +49,60 @@ const mockAdminReservationList = {
 
 test.describe('Tiger 345 Public & Admin Reservation E2E (Task T12, Invariants V13, V15, V16, V24)', () => {
   test('Public customer reservation submission displays honest pending receipt without leaking PII to storage', async ({ page }) => {
-    // Intercept catalog call to return seating areas
-    await page.route('**/functions/v1/public-api/catalog*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: {
-            categories: [],
-            items: [],
-            settings: {
-              restaurant_name: 'Tiger 345',
-              seating_areas: [
-                { id: '20000000-0000-0000-0000-000000000003', code: 'vip', name: 'Phòng VIP Riêng Tư' },
-              ],
-            },
-          },
-        }),
-      })
-    })
+    const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })
+    const startsAt = new Date(`${tomorrow}T18:30:00+07:00`).toISOString()
+    const area = { id: mockReservationReceipt.data.seating_area_id, code: 'vip', name: 'Phòng VIP Riêng Tư' }
+    await page.route('**/functions/v1/public-api/settings*', route => route.fulfill({
+      json: { data: { name: 'Tiger 345', business_hours: [], seating_areas: [area] } },
+    }))
 
-    // Intercept public reservation submission
+    let submitted = 0
     await page.route('**/functions/v1/public-api/reservations', async (route) => {
-      const headers = route.request().headers()
-      expect(headers['idempotency-key']).toBeTruthy()
+      submitted++
+      expect(route.request().headers()['idempotency-key']).toBeTruthy()
+      expect(route.request().postDataJSON()).toMatchObject({
+        customer_name: 'Nguyễn Văn A',
+        customer_phone: '0901234567',
+        starts_at: startsAt,
+        guest_count: 5,
+        seating_area_id: area.id,
+        note: 'Bàn kỷ niệm gia đình',
+      })
       await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(mockReservationReceipt),
+        json: { data: { ...mockReservationReceipt.data, starts_at: startsAt, guest_count: 5,
+          ends_at: new Date(Date.parse(startsAt) + 7_200_000).toISOString() } },
       })
     })
 
     await page.goto('/reservations')
+    await expect(page.getByRole('heading', { level: 1, name: 'Đặt bàn', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /^Mai / }).click()
+    await page.getByRole('button', { name: 'Tối', exact: true }).click()
+    await page.getByRole('button', { name: '18:30', exact: true }).click()
+    await page.getByRole('button', { name: 'Tăng số khách' }).click()
+    await page.getByRole('button', { name: /^Tiếp tục · 18:30 tối mai/ }).click()
+    await expect(page.getByText(/18:30 · 5 khách/)).toBeVisible()
+    await page.getByRole('button', { name: area.name }).click()
+    await page.getByLabel('Họ và tên').fill('Nguyễn Văn A')
+    await page.getByLabel('Số điện thoại').fill('0901234567')
+    await page.getByLabel('Ghi chú').fill('Bàn kỷ niệm gia đình')
 
-    // Verify form header
-    await expect(page.locator('h1')).toContainText('Biến bữa ăn thường ngày thành khoảnh khắc đặc biệt')
+    await page.getByRole('button', { name: 'Sửa', exact: true }).click()
+    await expect(page.getByLabel('Ngày dùng bữa')).toHaveValue(tomorrow)
+    await expect(page.getByRole('button', { name: '18:30', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: /^Tiếp tục · 18:30 tối mai/ }).click()
+    await expect(page.getByRole('button', { name: area.name })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Ghi chú')).toHaveValue('Bàn kỷ niệm gia đình')
+    expect(submitted).toBe(0)
+    await page.getByRole('button', { name: 'Gửi yêu cầu đặt bàn' }).click()
 
-    // Fill form
-    await page.fill('input[placeholder*="Nguyễn Văn A"]', 'Nguyễn Văn A')
-    await page.fill('input[placeholder*="090 280 99 29"]', '0901234567')
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-    await page.fill('input[type="date"]', tomorrow)
-    await page.fill('textarea', 'Bàn kỷ niệm gia đình')
-
-    // Select time slot
-    const timeSlotButton = page.locator('button:has-text("18:30")')
-    if (await timeSlotButton.isVisible()) {
-      await timeSlotButton.click()
-    }
-
-    // Submit
-    await page.click('button:has-text("Gửi yêu cầu đặt bàn")')
-
-    // Verify honest receipt is displayed
-    await expect(page.locator('text=ĐÃ TIẾP NHẬN YÊU CẦU ĐẶT BÀN')).toBeVisible()
-    await expect(page.locator('text=Chờ nhà hàng xác nhận')).toBeVisible()
-    await expect(page.locator('text=RES-20260920-ABCD')).toBeVisible()
-    await expect(page.locator('text=Nguyễn Văn A · 0901234567')).toBeVisible()
+    // A request is pending until the restaurant confirms it.
+    await expect(page.getByRole('heading', { name: 'Đã nhận yêu cầu đặt bàn' })).toBeVisible()
+    expect(submitted).toBe(1)
+    await expect(page.getByText('Chờ nhà hàng xác nhận')).toBeVisible()
+    await expect(page.getByText('RES-20260920-ABCD')).toBeVisible()
+    await expect(page.getByText('Nguyễn Văn A · 0901234567')).toBeVisible()
+    await expect(page.getByText(area.name)).toBeVisible()
 
     // Invariant V13: Verify customer phone and name are NOT leaked to localStorage or sessionStorage
     const localStorageData = await page.evaluate(() => JSON.stringify(window.localStorage))
@@ -113,6 +110,8 @@ test.describe('Tiger 345 Public & Admin Reservation E2E (Task T12, Invariants V1
 
     expect(localStorageData).not.toContain('0901234567')
     expect(sessionStorageData).not.toContain('0901234567')
+    expect(localStorageData).not.toContain('Nguyễn Văn A')
+    expect(sessionStorageData).not.toContain('Nguyễn Văn A')
   })
 
   test('Admin can view reservation queue, transition status, and record contact outcome', async ({ page }) => {
@@ -128,7 +127,7 @@ test.describe('Tiger 345 Public & Admin Reservation E2E (Task T12, Invariants V1
           role: 'authenticated',
         },
       }
-      window.localStorage.setItem('tiger345_auth_token', JSON.stringify(mockSession))
+      window.localStorage.setItem('tiger345_admin_auth_token', JSON.stringify(mockSession))
     })
 
     await page.route('**/auth/v1/user*', async (route) => {

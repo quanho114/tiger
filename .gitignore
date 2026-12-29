@@ -34,3 +34,10 @@ test-results/
 
 # Local agent checkouts
 .claude/worktrees/
+
+# Vitest output
+.vitest/
+
+# Third-party reference images stay on the designer's machine
+design/references/*.png
+design/references/*.jpg

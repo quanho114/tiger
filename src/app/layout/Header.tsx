@@ -36,7 +36,7 @@ export const Header: FC = () => {
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
-  const activeSection = ROUTE_BY_PATH[location.pathname] ?? 'home';
+  const activeSection = ROUTE_BY_PATH[location.pathname];
 
   useEffect(() => {
     const handleScroll = () => {
@@ -108,7 +108,7 @@ export const Header: FC = () => {
   };
 
   const updateIndicator = useCallback(() => {
-    const activeEl = itemsRef.current[activeSection];
+    const activeEl = activeSection ? itemsRef.current[activeSection] : null;
     const container = navRef.current;
     if (activeEl && container) {
       const containerRect = container.getBoundingClientRect();
@@ -120,6 +120,8 @@ export const Header: FC = () => {
         width,
         opacity: 1,
       });
+    } else {
+      setIndicatorStyle(current => ({ ...current, opacity: 0 }));
     }
   }, [activeSection]);
 
@@ -157,8 +159,8 @@ export const Header: FC = () => {
         data-home={location.pathname === '/' || undefined}
         style={{ paddingRight: 'var(--scrollbar-compensation, 0px)' }}
         className={`fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${isScrolled
-            ? 'bg-[#fbf9f6]/95 backdrop-blur-md shadow-xs py-2.5 md:py-3'
-            : 'bg-transparent py-3 md:py-6'
+            ? 'bg-[#fbf9f6]/95 backdrop-blur-md shadow-xs py-2.5 md:py-[18px]'
+            : 'bg-transparent py-3 md:py-[18px]'
           }`}
       >
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10">
@@ -177,7 +179,7 @@ export const Header: FC = () => {
                 alt="Logo Tiger 345"
                 className="w-8 h-8 sm:w-10 sm:h-10 rounded-full object-contain shadow-xs group-hover:scale-105 transition-transform duration-200 shrink-0"
               />
-              <div className="flex flex-col min-w-0">
+              <div className="flex flex-col min-w-0 md:max-lg:group-data-at-table:hidden">
                 <span className="font-['Fraunces',serif] font-bold text-lg sm:text-xl md:text-2xl tracking-tight text-[#234386] leading-none whitespace-nowrap">
                   Tiger 345<span className="text-[#ed7328]">.</span>
                 </span>
@@ -190,7 +192,7 @@ export const Header: FC = () => {
             </button>
 
             {/* Desktop Navigation Links - Be Vietnam Pro 14px / 600 with single shared sliding underline */}
-            <nav ref={navRef} className="relative hidden md:flex items-center gap-8 lg:gap-10 py-1">
+            <nav ref={navRef} className="relative hidden md:flex items-center gap-6 lg:gap-10">
               {NAV_LINKS.map((link) => {
                 // The adjacent booking button already leads to this destination.
                 if (location.pathname === '/' && link.id === 'reservation') return null;
@@ -203,7 +205,7 @@ export const Header: FC = () => {
                     }}
                     to={link.to}
                     onClick={() => handleNavLinkClick(link.to)}
-                    className={`relative py-1 font-['Be_Vietnam_Pro',sans-serif] text-[14px] font-semibold transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-[#234386]/40 focus-visible:rounded-sm ${isActive
+                    className={`relative inline-flex min-h-11 items-center whitespace-nowrap font-['Be_Vietnam_Pro',sans-serif] text-[15px] font-semibold transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-[#234386]/40 focus-visible:rounded-sm ${isActive
                         ? 'text-[#234386]'
                         : 'text-[#000000]/70 hover:text-[#234386]'
                       }`}
@@ -216,7 +218,7 @@ export const Header: FC = () => {
               {/* Single Shared Sliding Active Indicator */}
               <span
                 aria-hidden="true"
-                className={`absolute bottom-0 left-0 h-[2px] bg-[#234386] rounded-full pointer-events-none motion-reduce:transition-none ${hasMounted
+                className={`absolute bottom-1.5 left-0 h-[2px] bg-[#234386] rounded-full pointer-events-none motion-reduce:transition-none ${hasMounted
                     ? 'transition-[transform,width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
                     : ''
                   }`}
@@ -234,11 +236,11 @@ export const Header: FC = () => {
               {/* Active Table Session Indicator */}
               {session && (
                 <div
-                  className="site-table inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1 rounded-full bg-[#ed7328]/10 text-[#ed7328] border border-[#ed7328]/25 text-xs font-semibold shadow-2xs md:mr-4"
+                  className="site-table inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1 rounded-full bg-[#ed7328]/10 text-[#ed7328] border border-[#ed7328]/25 text-xs font-semibold shadow-2xs md:mr-2 md:max-lg:max-w-28"
                   title={`Đang gọi món tại ${session.tableName}`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-[#ed7328] animate-pulse" />
-                  <span className="whitespace-nowrap">{session.tableName}</span>
+                  <span className="truncate">{session.tableName}</span>
                 </div>
               )}
 
@@ -247,28 +249,30 @@ export const Header: FC = () => {
                 <button
                   type="button"
                   onClick={() => setCartOpen(true)}
-                  className={`hidden md:flex relative items-center justify-center w-9 h-9 text-[#234386]/80 hover:text-[#ed7328] hover:bg-[#234386]/8 rounded-full transition-colors`}
+                  className={`hidden md:flex relative items-center justify-center w-11 h-11 text-[#234386]/80 hover:text-[#ed7328] hover:bg-[#234386]/8 rounded-full transition-colors`}
                   aria-label="Xem giỏ hàng giao tận nơi"
                   title="Giỏ hàng giao tận nơi"
                 >
-                  <ShoppingBag size={18} />
+                  <ShoppingBag size={20} />
                   {totalCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 bg-[#ed7328] text-white text-[10px] font-semibold rounded-full flex items-center justify-center shadow-xs leading-none animate-in zoom-in-75 duration-150">
+                    <span className="absolute top-0.5 right-0.5 min-w-[17px] h-[17px] px-1 bg-[#ed7328] text-white text-[10px] font-semibold rounded-full flex items-center justify-center shadow-xs leading-none animate-in zoom-in-75 duration-150">
                       {totalCount}
                     </span>
                   )}
                 </button>
               </div>
 
-              {/* Desktop Primary Booking Button - Be Vietnam Pro 14px / 600 (Image A) */}
-              <button
-                type="button"
-                onClick={() => navigate('/reservation')}
-                className="site-header-booking hidden md:inline-flex font-['Be_Vietnam_Pro',sans-serif] items-center gap-2 bg-[#234386] hover:bg-[#1a3468] text-[#ffffff] px-5 sm:px-6 py-2.5 rounded-full text-[14px] font-semibold shadow-xs hover:shadow-sm transition-all duration-200 hover:-translate-y-0.5 md:ml-5 max-xl:order-3"
-              >
-                <Calendar size={15} />
-                <span>Đặt bàn ngay</span>
-              </button>
+              {/* Home shows this button; every other page keeps the "Đặt bàn" link instead, so there is one way in. */}
+              {location.pathname === '/' && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/reservation')}
+                  className="site-header-booking hidden md:inline-flex font-['Be_Vietnam_Pro',sans-serif] items-center gap-2 bg-[#234386] hover:bg-[#1a3468] text-[#ffffff] px-5 sm:px-6 py-2.5 rounded-full text-[14px] font-semibold shadow-xs hover:shadow-sm transition-all duration-200 hover:-translate-y-0.5 md:ml-5 max-xl:order-3"
+                >
+                  <Calendar size={15} />
+                  <span>Đặt bàn ngay</span>
+                </button>
+              )}
 
               {/* Top Right Corner Handwritten Accent (Dancing Script 500-600) — desktop xl only */}
               <div className="site-header-motto hidden xl:flex items-center gap-1.5 xl:ml-5 xl:pl-5 border-l border-[#d2b68c]/35">
@@ -279,13 +283,13 @@ export const Header: FC = () => {
               </div>
 
               {/* Customer / Admin Account — in-flow below xl, docked to the viewport corner on xl+ */}
-              <div ref={accountRef} className="relative hidden md:flex shrink-0 items-center md:ml-2 max-xl:order-2 xl:ml-0 xl:absolute xl:right-8 xl:top-1/2 xl:-translate-y-1/2">
+              <div ref={accountRef} className="relative hidden md:flex shrink-0 items-center md:ml-1 max-xl:order-2 xl:ml-0 xl:absolute xl:right-8 xl:top-1/2 xl:-translate-y-1/2">
                 {isAuthenticated ? (
                   <>
                     <button
                       type="button"
                       onClick={() => setAccountMenuOpen((v) => !v)}
-                      className="flex items-center justify-center w-9 h-9 rounded-full overflow-hidden bg-[#fffefb] border border-[#e3d6bd] hover:border-[#234386]/50 transition-colors cursor-pointer"
+                      className="flex items-center justify-center w-11 h-11 rounded-full overflow-hidden bg-[#fffefb] border border-[#e3d6bd] hover:border-[#234386]/50 transition-colors cursor-pointer"
                       aria-label={`Tài khoản ${displayName}`}
                       aria-haspopup="menu"
                       aria-expanded={accountMenuOpen}
@@ -324,7 +328,7 @@ export const Header: FC = () => {
                             </div>
                             <div className="py-1">
                               <Link
-                                to="/admin"
+                                reloadDocument to="/admin"
                                 onClick={() => setAccountMenuOpen(false)}
                                 className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-[#234386] hover:bg-[#fbf9f6] transition-colors"
                               >
@@ -395,7 +399,7 @@ export const Header: FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('/login')}
-                    className="flex items-center justify-center w-10 h-10 rounded-full text-[#234386]/70 hover:text-[#234386] hover:bg-[#234386]/8 transition-colors cursor-pointer"
+                    className="flex items-center justify-center w-11 h-11 rounded-full text-[#234386]/70 hover:text-[#234386] hover:bg-[#234386]/8 transition-colors cursor-pointer"
                     aria-label="Đăng nhập"
                     title="Đăng nhập"
                   >

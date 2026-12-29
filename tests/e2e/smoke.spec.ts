@@ -325,16 +325,53 @@ test.describe('Tiger 345 Route Smoke Tests', () => {
   test('Reservation page (/reservation) displays booking form and rules', async ({ page }) => {
     await page.goto('/reservation');
 
-    // Heading verification
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-
-    // Booking form fields
-    await expect(page.getByLabel(/họ và tên quý khách/i)).toBeVisible();
-    await expect(page.getByLabel(/số điện thoại liên hệ/i)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Đặt bàn' })).toBeVisible();
     await expect(page.getByLabel(/ngày dùng bữa/i)).toBeVisible();
-
-    // Submit button
+    await page.getByText('Lưu ý đặt bàn').click();
+    await expect(page.getByText(/đặt trước ít nhất 30 phút/i)).toBeVisible();
+    await page.getByRole('button', { name: /^Tiếp tục/ }).click();
+    await expect(page.getByLabel('Họ và tên')).toBeVisible();
+    await expect(page.getByLabel('Số điện thoại')).toBeVisible();
+    await expect(page.getByLabel('Ghi chú')).toBeVisible();
     await expect(page.getByRole('button', { name: /gửi yêu cầu đặt bàn/i })).toBeVisible();
+  });
+
+  test('Reservation page accepts a time outside the suggested slots', async ({ page }) => {
+    await page.goto('/reservation');
+    await page.getByRole('button', { name: /^Mai / }).click();
+    await page.getByRole('button', { name: 'Tối', exact: true }).click();
+    await page.getByRole('button', { name: 'Chọn giờ khác' }).click();
+    // 17:00 is before the evening shift and 21:05 is after the last booking.
+    await page.getByRole('button', { name: '17 giờ' }).click();
+    await expect(page.getByRole('button', { name: '00 phút' })).toBeDisabled();
+    await page.getByRole('button', { name: '21 giờ' }).click();
+    await expect(page.getByRole('button', { name: '05 phút' })).toBeDisabled();
+    await page.getByRole('button', { name: '18 giờ' }).click();
+    await page.getByRole('button', { name: '45 phút' }).click();
+    await page.getByRole('button', { name: 'Xem giờ gợi ý' }).click();
+    await expect(page.getByRole('button', { name: 'Giờ khác · 18:45' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Tiếp tục · 18:45 tối mai' }).click();
+    await expect(page.getByText(/18:45 · 4 khách/)).toBeVisible();
+  });
+
+  test('Reservation page keeps the selected time on rotation and fits a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/reservation');
+    await page.getByRole('button', { name: /^Mai / }).click();
+    await page.getByRole('button', { name: 'Trưa', exact: true }).click();
+    await page.getByRole('button', { name: '12:30', exact: true }).click();
+    await page.setViewportSize({ width: 812, height: 425 });
+    await expect(page.getByRole('button', { name: '12:30', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '13:00', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(page.getByRole('button', { name: '13:00', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const next = page.getByRole('button', { name: 'Tiếp tục · 13:00 trưa mai' });
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await next.tap();
+    await expect(page.getByText(/13:00 · 4 khách/)).toBeVisible();
+    const submit = page.getByRole('button', { name: 'Gửi yêu cầu đặt bàn' });
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await submit.tap({ trial: true });
   });
 
   test('Location page (/location) displays address, map, and contact channels', async ({ page }) => {
